@@ -1,7 +1,0 @@
-com.example.stm32usbprobe.stm32_usb_probe-pngs-0 /home/linux/Pobrane/usb_cdc_stm32_android-robot-usb-link/stm32_usb_probe/build/generated/res/pngs/debug
-com.example.stm32usbprobe.stm32_usb_probe-updated_navigation_xml-1 /home/linux/Pobrane/usb_cdc_stm32_android-robot-usb-link/stm32_usb_probe/build/generated/updated_navigation_xml/debug
-com.example.stm32usbprobe.stm32_usb_probe-packageDebugResources-2 /home/linux/Pobrane/usb_cdc_stm32_android-robot-usb-link/stm32_usb_probe/build/intermediates/incremental/debug/packageDebugResources/merged.dir
-com.example.stm32usbprobe.stm32_usb_probe-packageDebugResources-3 /home/linux/Pobrane/usb_cdc_stm32_android-robot-usb-link/stm32_usb_probe/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
-com.example.stm32usbprobe.stm32_usb_probe-debug-4 /home/linux/Pobrane/usb_cdc_stm32_android-robot-usb-link/stm32_usb_probe/build/intermediates/merged_res/debug/mergeDebugResources
-com.example.stm32usbprobe.stm32_usb_probe-debug-5 /home/linux/Pobrane/usb_cdc_stm32_android-robot-usb-link/stm32_usb_probe/src/debug/res
-com.example.stm32usbprobe.stm32_usb_probe-main-6 /home/linux/Pobrane/usb_cdc_stm32_android-robot-usb-link/stm32_usb_probe/src/main/res

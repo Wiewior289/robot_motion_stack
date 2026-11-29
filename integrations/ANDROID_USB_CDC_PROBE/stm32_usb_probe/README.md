@@ -1,6 +1,6 @@
 # STM32 USB Probe
 
-Generic Android USB Host diagnostic and CZAR V1 protocol benchmark for the STM32 robot-controller link. This module is intentionally independent of `:usb_ecm`, `:usb_probe` and the production Bridge.
+Generic Android USB Host diagnostic and CZAR V1 protocol benchmark for the STM32 robot-controller link. This remains a standalone diagnostic integration and is not yet coupled to the IMU capture application.
 
 ## Scope
 
@@ -16,29 +16,27 @@ Generic Android USB Host diagnostic and CZAR V1 protocol benchmark for the STM32
 
 ## CZAR V1
 
-The wire format is frozen. All multi-byte fields are little-endian. CRC is CRC-32/ISO-HDLC over VERSION through the end of PAYLOAD, excluding MAGIC and the CRC field. The Android implementation is in `src/main/java/com/example/stm32usbprobe/CzarProtocol.java`; its unit tests are in `src/test/java/com/example/stm32usbprobe/CzarProtocolTest.java`.
+The wire format is frozen. All multi-byte fields are little-endian. CRC is CRC-32/ISO-HDLC over VERSION through the end of PAYLOAD, excluding MAGIC and the CRC field.
 
-See [CZAR_V1.md](CZAR_V1.md) for exact offsets, status values, timestamp semantics and the shared CRC reference vector.
+See the canonical repository contract at [protocol/CZAR_V1.md](../../../protocol/CZAR_V1.md). The Android implementation remains in `src/main/java/com/example/stm32usbprobe/CzarProtocol.java`; its unit tests remain in `src/test/java/com/example/sondastm32usb/CzarProtocolTest.java`.
 
 The benchmark uses one outstanding request at a time. A response is accepted only after its frame CRC, VERSION, TYPE, SESSION_ID, SEQUENCE and status/payload semantics have been checked. A timeout aborts the sweep rather than sending another request into an uncertain stream.
 
 ## Build and test
 
-From repository root:
+From the repository root, using JDK 17 and Gradle 9.6.0:
 
 ```sh
-gradle :stm32_usb_probe:testDebugUnitTest --no-configuration-cache
-gradle :stm32_usb_probe:assembleDebug --no-configuration-cache
-adb install -r stm32_usb_probe/build/outputs/apk/debug/stm32_usb_probe-debug.apk
+gradle -p android :usb_probe:testDebugUnitTest --no-daemon
+gradle -p android :usb_probe:assembleDebug --no-daemon
+adb install -r integrations/ANDROID_USB_CDC_PROBE/stm32_usb_probe/build/outputs/apk/debug/stm32_usb_probe-debug.apk
 adb logcat -s STM32UsbProbe
 ```
 
-The module uses the repository's JUnit 4.13.2 dependency and has no additional runtime libraries.
-
 ## Hardware test
 
-1. Flash STM32 firmware that implements the frozen CZAR V1 contract over USB Device CDC-ACM.
-2. Connect STM32 to the Galaxy S9+ through a known-good OTG adapter and data cable.
+1. Flash STM32 firmware implementing the frozen CZAR V1 contract over USB Device CDC-ACM.
+2. Connect the STM32 to the Android phone through a known-good OTG adapter and data cable.
 3. Open the app and inspect VID/PID, raw descriptors, interfaces and endpoint addresses.
 4. Confirm the Android permission dialog and successful interface claims.
 5. Run one 64-byte CZAR transaction. Confirm matching SESSION_ID/SEQUENCE, STATUS=OK and exact payload echo.
@@ -47,4 +45,4 @@ The module uses the repository's JUnit 4.13.2 dependency and has no additional r
 
 USB transfer boundaries are not application-frame boundaries. The response decoder handles fragmented and concatenated byte streams and does not treat MAGIC inside a valid payload as a new frame.
 
-No robot commands, motor control, IMU protocol, watchdog or safety functions are implemented in this diagnostic app.
+No robot commands, IMU wire protocol, motor control, watchdog or safety functions are implemented in this diagnostic app.
