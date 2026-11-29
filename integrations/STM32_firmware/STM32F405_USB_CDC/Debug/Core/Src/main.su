@@ -1,0 +1,6 @@
+../Core/Src/main.c:83:13:CZAR_TIM2_Init	40	static
+../Core/Src/main.c:114:13:CZAR_OnFrame	32	static
+../Core/Src/main.c:164:13:CZAR_TxPump	32	static
+../Core/Src/main.c:222:5:main	24	static
+../Core/Src/main.c:295:6:SystemClock_Config	88	static
+../Core/Src/main.c:344:6:Error_Handler	4	static,ignoring_inline_asm

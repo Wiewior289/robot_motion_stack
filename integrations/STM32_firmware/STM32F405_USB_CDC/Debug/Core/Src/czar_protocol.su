@@ -1,0 +1,16 @@
+../Core/Src/czar_protocol.c:7:17:read_le16	16	static
+../Core/Src/czar_protocol.c:12:17:read_le32	16	static
+../Core/Src/czar_protocol.c:20:17:read_le64	40	static
+../Core/Src/czar_protocol.c:25:13:write_le16	16	static
+../Core/Src/czar_protocol.c:31:13:write_le32	16	static
+../Core/Src/czar_protocol.c:39:10:Czar_Crc32	32	static
+../Core/Src/czar_protocol.c:69:6:Czar_FillPayload	32	static
+../Core/Src/czar_protocol.c:87:9:Czar_ValidatePayload	32	static
+../Core/Src/czar_protocol.c:113:6:CzarParser_Init	16	static
+../Core/Src/czar_protocol.c:121:6:CzarParser_Reset	16	static
+../Core/Src/czar_protocol.c:129:6:CzarParser_NotifyDiscontinuity	16	static
+../Core/Src/czar_protocol.c:139:13:parser_consume	16	static
+../Core/Src/czar_protocol.c:153:17:find_magic	24	static
+../Core/Src/czar_protocol.c:173:13:parser_process	80	static
+../Core/Src/czar_protocol.c:303:6:CzarParser_Feed	32	static
+../Core/Src/czar_protocol.c:334:8:Czar_BuildResponse	40	static
