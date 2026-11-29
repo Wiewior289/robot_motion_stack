@@ -69,7 +69,7 @@ The first APK configuration uses:
 
 The ring buffer stores raw samples in chronological order and counts overwrites. The filter is count-based, so its actual time span changes with event cadence. Each filtered result therefore includes its first and last event timestamps and the represented window span.
 
-Rotation-vector and game-rotation-vector values are captured but not passed through the component-wise average. Their components encode orientation and are not independent Cartesian axes; averaging them this way would not be an attitude estimator. Pressure is captured as raw pressure and is not converted to altitude.
+The game-rotation-vector values are captured raw and are not passed through the component-wise average. They encode orientation and are not independent Cartesian axes; averaging components is not a valid attitude estimator. Pressure and the separate rotation-vector stream are not requested by this logger profile. The game rotation vector is not an absolute compass heading; yaw drift remains possible.
 
 Uncalibrated accelerometer and gyroscope events retain their full reported value arrays, including the extra bias components. Only the first three physical measurement components feed the diagnostic rolling mean. The game rotation vector remains raw.
 
