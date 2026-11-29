@@ -7,11 +7,11 @@ A modular Android + STM32 motion-control workspace. The repository keeps indepen
 - `integrations/ANDROID_USB_CDC_PROBE/stm32_usb_probe`: existing Android USB Host / CZAR V1 diagnostic application.
 - `integrations/STM32_firmware/STM32F405_USB_CDC`: STM32F405 USB CDC firmware and frozen CZAR V1 implementation.
 - `modules/android_imu_probe`: Android sensor acquisition, timestamp preservation, per-sensor ring buffers and rolling vector averages.
-- `integrations/ANDROID_MOTION_PROBE/app`: new standalone Android APK for IMU/barometer capture and CSV export.
+- `integrations/ANDROID_MOTION_PROBE/app`: standalone Android APK for uncalibrated accelerometer/gyroscope + game-rotation-vector capture and CSV export.
 - `protocol/`: canonical protocol contracts and golden vectors.
 - `info/`: raw hardware observations and sensor logs. These files are retained as evidence, not treated as protocol specifications.
 
-The existing USB and STM32 implementations are preserved as integrations. The new IMU code does not modify CZAR V1 or motor-control firmware.
+The existing USB and STM32 implementations are preserved as integrations. The IMU capture profile is limited to confirmed uncalibrated accelerometer/gyroscope channels and the game rotation vector. The new control architecture is documented separately; it does not modify the frozen CZAR V1 wire format or claim that motor-control safety logic is already implemented.
 
 ## Android build
 
@@ -51,4 +51,4 @@ Open `integrations/STM32_firmware/STM32F405_USB_CDC/STM32F405_USB_CDC.ioc` or th
 5. Requested sensor sampling periods are requests, not timing guarantees. Measure event timestamp deltas and callback latency.
 6. Do not infer a final IMU-to-STM32 payload layout until units, scales, filtering and timing are measured.
 
-See [repository layout](docs/architecture/REPOSITORY_LAYOUT.md), [Android IMU pipeline](docs/architecture/ANDROID_IMU_PIPELINE.md) and the [module contract](modules/android_imu_probe/MODULE_CONTRACT.md).
+See [repository layout](docs/architecture/REPOSITORY_LAYOUT.md), [Android IMU pipeline](docs/architecture/ANDROID_IMU_PIPELINE.md), [robot control/link architecture](docs/architecture/ROBOT_CONTROL_LINK_AND_SAFETY.md) and the [module contract](modules/android_imu_probe/MODULE_CONTRACT.md).

@@ -26,7 +26,7 @@ import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
-/** Standalone sensor inventory and timestamped IMU/barometer capture APK. */
+/** Standalone sensor inventory and control-oriented IMU capture APK. */
 public final class MainActivity extends Activity implements AndroidImuReader.Listener {
     private static final int RING_CAPACITY = 2048;
     private static final int FILTER_WINDOW = 8;
@@ -130,17 +130,11 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         lastUiUpdateNs = 0L;
 
         List<SensorRequest> requests = new ArrayList<>();
-        requests.add(new SensorRequest(Sensor.TYPE_ACCELEROMETER, 10_000, 0));
+        // Control capture profile: preserve raw measurements and reported bias,
+        // plus the handset's game rotation vector. Avoid duplicate/derived channels.
         requests.add(new SensorRequest(Sensor.TYPE_ACCELEROMETER_UNCALIBRATED, 10_000, 0));
-        requests.add(new SensorRequest(Sensor.TYPE_GYROSCOPE, 10_000, 0));
         requests.add(new SensorRequest(Sensor.TYPE_GYROSCOPE_UNCALIBRATED, 10_000, 0));
-        requests.add(new SensorRequest(Sensor.TYPE_MAGNETIC_FIELD, 20_000, 0));
-        requests.add(new SensorRequest(Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED, 20_000, 0));
-        requests.add(new SensorRequest(Sensor.TYPE_LINEAR_ACCELERATION, 10_000, 0));
-        requests.add(new SensorRequest(Sensor.TYPE_GRAVITY, 20_000, 0));
-        requests.add(new SensorRequest(Sensor.TYPE_ROTATION_VECTOR, 20_000, 0));
         requests.add(new SensorRequest(Sensor.TYPE_GAME_ROTATION_VECTOR, 20_000, 0));
-        requests.add(new SensorRequest(Sensor.TYPE_PRESSURE, 100_000, 0));
 
         int registered = reader.start(requests);
         if (registered == 0) {
@@ -154,8 +148,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         startButton.setEnabled(false);
         stopButton.setEnabled(true);
         statusView.setText("Capturing " + registered + " sensors. CSV: " + file.getAbsolutePath()
-                + "\nRequested: accel/gyro + uncalibrated 10 ms; magnetic + uncalibrated 20 ms;"
-                + " linear/gravity 10/20 ms; rotation vectors 20 ms; pressure 100 ms."
+                + "\nRequested: uncalibrated accel/gyro 10 ms; game rotation vector 20 ms."
                 + "\nRequested rates are not guaranteed. Use event timestamps for timing analysis.");
     }
 
