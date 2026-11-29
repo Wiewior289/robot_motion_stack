@@ -160,6 +160,17 @@ public final class AndroidImuReader implements SensorEventListener, AutoCloseabl
         return Collections.unmodifiableSet(new HashSet<>(activeTypes));
     }
 
+    private static boolean isThreeAxisPhysicalVectorSensor(int sensorType) {
+        return sensorType == Sensor.TYPE_ACCELEROMETER
+                || sensorType == Sensor.TYPE_ACCELEROMETER_UNCALIBRATED
+                || sensorType == Sensor.TYPE_GYROSCOPE
+                || sensorType == Sensor.TYPE_GYROSCOPE_UNCALIBRATED
+                || sensorType == Sensor.TYPE_MAGNETIC_FIELD
+                || sensorType == Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED
+                || sensorType == Sensor.TYPE_LINEAR_ACCELERATION
+                || sensorType == Sensor.TYPE_GRAVITY;
+    }
+
     @Override
     public void onSensorChanged(SensorEvent event) {
         if (event == null || event.sensor == null ||
@@ -167,9 +178,10 @@ public final class AndroidImuReader implements SensorEventListener, AutoCloseabl
             return;
         }
 
+        int sensorType = event.sensor.getType();
         long callbackTimestampNs = SystemClock.elapsedRealtimeNanos();
         ImuSample sample = new ImuSample(
-                event.sensor.getType(),
+                sensorType,
                 event.sensor.getName(),
                 event.sensor.getVendor(),
                 event.accuracy,
@@ -177,14 +189,18 @@ public final class AndroidImuReader implements SensorEventListener, AutoCloseabl
                 callbackTimestampNs,
                 event.values);
 
-        ImuRingBuffer buffer = buffers.get(event.sensor.getType());
+        ImuRingBuffer buffer = buffers.get(sensorType);
         if (buffer != null) {
             buffer.add(sample);
         }
 
         MovingAverageFilter.Result filtered = null;
-        if (event.values != null && event.values.length >= 3) {
-            MovingAverageFilter filter = filters.get(event.sensor.getType());
+        // Rotation-vector components encode orientation, not independent XYZ axes.
+        // Keep those samples raw; averaging their first three components is not valid
+        // quaternion/attitude filtering.
+        if (event.values != null && event.values.length >= 3
+                && isThreeAxisPhysicalVectorSensor(sensorType)) {
+            MovingAverageFilter filter = filters.get(sensorType);
             if (filter != null) {
                 filtered = filter.add(event.timestamp,
                         event.values[0], event.values[1], event.values[2]);

@@ -14,7 +14,7 @@ SensorEvent callback (dedicated HandlerThread)
         |       |
         |       +--> per-sensor ImuRingBuffer
         |       |
-        |       +--> MovingAverageFilter (first 3 vector components only)
+        |       +--> MovingAverageFilter (physical XYZ sensor types only)
         |                    |
         |                    v
         +--------------> Listener
@@ -60,16 +60,20 @@ These are requested periods, not guaranteed output frequencies. Actual cadence i
 
 The first APK configuration uses:
 - 2,048 raw samples per sensor ring buffer;
-- an 8-sample rolling arithmetic mean for the first three values of vector sensors;
+- an 8-sample rolling arithmetic mean for the first three values of physical three-axis sensors;
 - zero requested batching latency.
 
 The ring buffer stores raw samples in chronological order and counts overwrites. The filter is count-based, so its actual time span changes with event cadence. Each filtered result therefore includes its first and last event timestamps and the represented window span.
 
-This first filter is for noise/latency experiments only. It is not an attitude estimator and cannot remove sustained linear acceleration or recover gravity during arbitrary dynamic motion.
+Rotation-vector and game-rotation-vector values are captured but not passed through the component-wise average. Their components encode orientation and are not independent Cartesian axes; averaging them this way would not be an attitude estimator. Pressure is captured as raw pressure and is not converted to altitude.
+
+Uncalibrated accelerometer, gyroscope and magnetic-field events retain their full reported value array, including the extra bias components. Only the first three physical measurement components feed the diagnostic rolling mean.
+
+This first filter is for noise/latency experiments only. It cannot remove sustained linear acceleration or recover gravity during arbitrary dynamic motion.
 
 ## CSV format
 
-The APK writes to its app-specific external files directory under `imu/`. Each row contains raw values, event/callback timestamps, callback delay, accuracy, and the rolling-average result when a 3-axis vector is available. Six raw values are retained, so uncalibrated sensors also preserve their reported bias components.
+The APK writes to its app-specific external files directory under `imu/`. Each row contains raw values, event/callback timestamps, callback delay, accuracy, and the rolling-average result when a supported 3-axis vector is available. Six raw values are retained, so uncalibrated sensors also preserve their reported bias components.
 
 Retrieve logs with ADB, for example:
 

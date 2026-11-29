@@ -4,7 +4,7 @@ Status: initial implementation, hardware validation pending.
 
 ## Responsibility
 
-Acquire Android sensor events and expose immutable raw samples, timestamped ring-buffer snapshots and an optional count-based rolling average for the first three vector components.
+Acquire Android sensor events and expose immutable raw samples, timestamped ring-buffer snapshots and an optional count-based rolling average for physical three-axis vector sensors.
 
 The module does not:
 - define the future USB IMU wire format;
@@ -36,7 +36,18 @@ The module does not:
 
 ## Data contract
 
-Raw values are copied without unit conversion. Their meaning and unit depend on the sensor type. A pressure event normally contains one value; vector sensors contain multiple values. The rolling average is applied only when at least three values are present and uses values[0..2].
+Raw values are copied without unit conversion. Their meaning and unit depend on the sensor type. A pressure event normally contains one value; vector sensors contain multiple values.
+
+The rolling average is enabled only for physical three-axis sensor types:
+- accelerometer and uncalibrated accelerometer;
+- gyroscope and uncalibrated gyroscope;
+- magnetic field and uncalibrated magnetic field;
+- linear acceleration;
+- gravity.
+
+Rotation-vector and game-rotation-vector samples are stored and exported raw. Their components represent orientation, not independent Cartesian sensor axes; a component-wise arithmetic mean is not a valid attitude filter. Pressure is also stored raw and is not passed through the three-axis filter.
+
+Uncalibrated six-value events retain all raw values, including the additional bias components. The diagnostic average uses only the first three physical measurement components.
 
 The raw ring buffer and rolling average are separate. Filtered values never replace raw samples.
 
@@ -59,5 +70,6 @@ The module owns its HandlerThread and registered SensorManager listeners. The ap
 - Filter output matches the arithmetic mean of the latest N vectors.
 - Filter reports the timestamp span represented by its current window.
 - Raw sample arrays are defensively copied.
+- Orientation-vector samples are not treated as Cartesian XYZ vectors.
 
 Hardware acceptance still requires checking actual frequencies, jitter, event-to-callback delay, dropped/overwritten samples and battery/thermal impact on the target phone.
