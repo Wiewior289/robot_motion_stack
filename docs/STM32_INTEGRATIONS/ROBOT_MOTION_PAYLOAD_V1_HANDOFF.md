@@ -82,7 +82,8 @@ The first detector is intentionally synthetic. It is not a mower safety classifi
 - No threshold crossing produces EVENT_TYPE=NONE and LED_ACTION=NONE.
 - Keep the trigger SENSOR_ID, SAMPLE_SEQUENCE and original event timestamp. For EVENT_NONE,
   TRIGGER_SENSOR_ID, TRIGGER_SAMPLE_SEQUENCE and TRIGGER_EVENT_TIMESTAMP_NS are all zero.
-- Increment EVENT_ID for non-NONE events; EVENT_ID=0 for NONE.
+- Increment EVENT_ID for non-NONE events; start at 1 and skip zero on wrap
+  (0xFFFFFFFF -> 1). EVENT_ID=0 is reserved for NONE.
 - Set RECORDS_RECEIVED, RECORDS_USED and RECORDS_REJECTED consistently.
 - Set DECISION_VALID only after the detector completed successfully.
 
