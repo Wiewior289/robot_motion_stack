@@ -32,23 +32,21 @@ float bit pattern; verify the target uses IEEE-754 binary32.
 
 ## 2. CZAR changes required at the transport boundary
 
-The current repository implementation has a diagnostic test-pattern validator inside
-CzarParser_Feed and requires STATUS_OK responses to echo the request payload. These are
-diagnostic-echo assumptions, not framing requirements.
+The repository CZAR parser has already been separated from the diagnostic pattern:
+CzarParser_Feed validates frame structure, outer type, length, VERSION and CRC, then
+delivers PAYLOAD as opaque bytes. Czar_BuildResponse already accepts a caller-selected
+response payload whose content and length may differ from the request.
 
-Required separation:
-- CZAR parser validates MAGIC, VERSION, TYPE, length, CRC and transport-level fields only;
-- it delivers the opaque PAYLOAD bytes to the application dispatcher;
-- the diagnostic pattern generator/validator belongs in the USB benchmark test application,
-  not in the generic CZAR parser;
-- Czar_BuildResponse must accept a caller-selected response payload and length that can
-  differ from the request payload;
-- the CZAR RESPONSE header still echoes the request SESSION_ID and SEQUENCE;
-- CRC coverage and all CZAR offsets remain byte-for-byte unchanged.
+Preserve that separation:
+- do not reintroduce application payload-pattern validation into CzarParser_Feed;
+- keep the diagnostic payload generator/validator local to the USB benchmark application
+  or test harness;
+- allow the application dispatcher to supply MOTION_RESULT as the response payload;
+- preserve the response SESSION_ID and SEQUENCE correlation with the request;
+- do not change CZAR V1 offsets, status byte, CRC coverage or wire golden vectors.
 
-The current USB Probe benchmark may continue to generate and verify its synthetic echo
-pattern at its own application layer. Do not delete the diagnostic benchmark behavior;
-move its ownership out of the transport codec.
+The standalone USB Probe benchmark remains an echo diagnostic. Its echo check belongs to
+that benchmark's application policy, not to the CZAR transport codec.
 
 ## 3. Application decoder rules
 
@@ -76,11 +74,14 @@ The first detector is intentionally synthetic. It is not a mower safety classifi
 
 - Input is a decoded IMU_BATCH, not a USB byte stream.
 - Use only the decoded records needed by the test detector.
-- IMPACT produces EVENT_TYPE=1 and LED_ACTION=SINGLE_PULSE.
-- Sustained positive/negative configured Z trigger produces EVENT_TYPE=2 and
-  LED_ACTION=DOUBLE_PULSE. Threshold and persistence are bench parameters, not wire fields.
+- IMPACT produces EVENT_TYPE=1. If the LED state machine accepts the request, report
+  LED_ACTION=SINGLE_PULSE and set LED_ACTION_SCHEDULED.
+- Sustained positive/negative configured Z trigger produces EVENT_TYPE=2. If the LED
+  state machine accepts the request, report LED_ACTION=DOUBLE_PULSE and set
+  LED_ACTION_SCHEDULED. Threshold and persistence are bench parameters, not wire fields.
 - No threshold crossing produces EVENT_TYPE=NONE and LED_ACTION=NONE.
-- Keep the trigger SENSOR_ID, SAMPLE_SEQUENCE and original event timestamp.
+- Keep the trigger SENSOR_ID, SAMPLE_SEQUENCE and original event timestamp. For EVENT_NONE,
+  TRIGGER_SENSOR_ID, TRIGGER_SAMPLE_SEQUENCE and TRIGGER_EVENT_TIMESTAMP_NS are all zero.
 - Increment EVENT_ID for non-NONE events; EVENT_ID=0 for NONE.
 - Set RECORDS_RECEIVED, RECORDS_USED and RECORDS_REJECTED consistently.
 - Set DECISION_VALID only after the detector completed successfully.
