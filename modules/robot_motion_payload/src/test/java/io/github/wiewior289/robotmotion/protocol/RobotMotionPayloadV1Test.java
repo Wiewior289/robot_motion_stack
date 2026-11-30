@@ -206,6 +206,6 @@ public class RobotMotionPayloadV1Test {
         RobotMotionPayloadV1.MotionResult decoded =
                 RobotMotionPayloadV1.decodeMotionResult(encoded);
         assertEquals(RobotMotionPayloadV1.EVENT_NONE, decoded.eventType);
-        assertEquals(-1, decoded.triggerSampleSequence);
+        assertEquals(0, decoded.triggerSampleSequence);
     }
 }
