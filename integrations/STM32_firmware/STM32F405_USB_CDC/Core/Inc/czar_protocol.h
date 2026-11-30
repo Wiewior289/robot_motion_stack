@@ -60,16 +60,6 @@ typedef void (*CzarFrameHandler)(void *context, const CzarRequest *request);
 
 uint32_t Czar_Crc32(const uint8_t *data, size_t length);
 
-void Czar_FillPayload(uint8_t *payload,
-                      uint16_t payload_len,
-                      uint32_t session_id,
-                      uint32_t sequence);
-
-uint8_t Czar_ValidatePayload(const uint8_t *payload,
-                             uint16_t payload_len,
-                             uint32_t session_id,
-                             uint32_t sequence);
-
 void CzarParser_Init(CzarParser *parser);
 void CzarParser_Reset(CzarParser *parser);
 
@@ -84,10 +74,10 @@ void CzarParser_NotifyDiscontinuity(CzarParser *parser);
  * points into parser->buffer and is valid only for the duration of the callback.
  *
  * CRC-invalid structurally plausible candidates emit CRC_ERROR. CRC-valid
- * zero-length requests emit LENGTH_ERROR. Unsupported types emit
- * UNSUPPORTED_TYPE. Wrong payload patterns emit PAYLOAD_ERROR. CRC-valid
- * unsupported versions are silently discarded. Lengths above 2048 are
- * rejected without a response and trigger byte-wise resynchronization.
+ * zero-length requests emit LENGTH_ERROR. Unsupported frame types emit
+ * UNSUPPORTED_TYPE. PAYLOAD bytes are opaque to this transport parser.
+ * CRC-valid unsupported versions are silently discarded. Lengths above 2048
+ * are rejected without a response and trigger byte-wise resynchronization.
  */
 void CzarParser_Feed(CzarParser *parser,
                      const uint8_t *data,
@@ -96,10 +86,10 @@ void CzarParser_Feed(CzarParser *parser,
                      void *context);
 
 /*
- * Build a response using the caller-selected response payload.
- * STATUS=OK must echo the complete request payload. CRC_ERROR and LENGTH_ERROR
- * must carry zero payload. The frozen V1 contract does not define response
- * payload length for PAYLOAD_ERROR and UNSUPPORTED_TYPE; the caller selects it.
+ * Build a response using the caller-selected response payload. The response
+ * payload may differ in content and length from the request payload.
+ * CRC_ERROR and LENGTH_ERROR must carry zero payload. Other status/payload
+ * semantics are selected by the application adapter.
  * Returns frame length, or zero on invalid arguments/capacity/semantics.
  */
 size_t Czar_BuildResponse(uint8_t *destination,
