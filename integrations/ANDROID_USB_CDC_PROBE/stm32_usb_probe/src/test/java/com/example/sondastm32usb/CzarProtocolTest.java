@@ -49,6 +49,21 @@ public class CzarProtocolTest {
     }
 
     @Test
+    public void transportValidationAcceptsApplicationResponseThatDoesNotEchoRequest() {
+        int session = 0x11223344;
+        int sequence = 0x55667788;
+        byte[] requestPayload = new byte[] {0x10, 0x20, 0x30, 0x40};
+        byte[] applicationResponse = new byte[] {(byte) 0xA1, (byte) 0xB2, (byte) 0xC3};
+        CzarProtocol.Response decoded = decode(response(
+                session, sequence, applicationResponse, CzarProtocol.STATUS_OK, 100, 250));
+
+        assertNull(CzarProtocol.validateResponse(decoded, session, sequence));
+        assertEquals("PAYLOAD echo mismatch",
+                CzarProtocol.validateEchoPayload(decoded, requestPayload));
+        assertNull(CzarProtocol.validateEchoPayload(decoded, applicationResponse));
+    }
+
+    @Test
     public void responseMatchesSharedGoldenVector() {
         byte[] frame = hex("43 5A 41 52 01 02 12 34 56 78 09 0A 0B 0C "
                 + "02 00 44 33 22 11 99 33 22 11 00 29 3A 07 DA 90 10");
