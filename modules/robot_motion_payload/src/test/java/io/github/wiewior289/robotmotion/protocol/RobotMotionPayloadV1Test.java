@@ -201,11 +201,13 @@ public class RobotMotionPayloadV1Test {
                 8, 7, 0, RobotMotionPayloadV1.DETECTOR_BENCH_THRESHOLD_V1,
                 RobotMotionPayloadV1.EVENT_NONE, 0,
                 RobotMotionPayloadV1.RESULT_FLAG_DECISION_VALID,
-                -1, 0L, 15, 5, 3, 2, RobotMotionPayloadV1.LED_NONE);
+                RobotMotionPayloadV1.NO_TRIGGER_SAMPLE_SEQUENCE, 0L,
+                15, 5, 3, 2, RobotMotionPayloadV1.LED_NONE);
         byte[] encoded = RobotMotionPayloadV1.encodeMotionResult(none);
         RobotMotionPayloadV1.MotionResult decoded =
                 RobotMotionPayloadV1.decodeMotionResult(encoded);
         assertEquals(RobotMotionPayloadV1.EVENT_NONE, decoded.eventType);
-        assertEquals(0, decoded.triggerSampleSequence);
+        assertEquals(RobotMotionPayloadV1.NO_TRIGGER_SAMPLE_SEQUENCE,
+                decoded.triggerSampleSequence);
     }
 }
