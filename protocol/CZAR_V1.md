@@ -98,6 +98,12 @@ USB bulk transfer boundaries are arbitrary stream fragments, not CZAR frame boun
 
 The current diagnostic benchmark is stop-and-wait: one outstanding request. This is not a contract for concurrent full-duplex streaming.
 
-## IMU boundary
+## Application payload boundary
 
-CZAR V1 remains unchanged. No IMU payload is standardized here yet. A future IMU payload must be specified separately, with explicit units, scales, timestamps, validity flags, sequence/loss handling and golden vectors before firmware integration.
+CZAR V1 remains unchanged. The application message contract is defined separately in
+[ROBOT_MOTION_PAYLOAD_V1.md](ROBOT_MOTION_PAYLOAD_V1.md), with payload-only fixtures in
+[ROBOT_MOTION_PAYLOAD_V1_GOLDEN_VECTORS.md](ROBOT_MOTION_PAYLOAD_V1_GOLDEN_VECTORS.md).
+
+The current contract defines IMU_BATCH and MOTION_RESULT. It specifies sensor IDs, units,
+binary32 encoding, sample and message sequences, timestamps, validity flags, drop counters
+and response correlation. The application codec must remain independent of CZAR and USB.
