@@ -131,6 +131,9 @@ static void test_common_header_rejections(void)
     b[6] = 1U;
     expect_bad_batch(b, sizeof(b));
     memcpy(b, imu_batch_golden, sizeof(b));
+    b[1] = ROBOT_MOTION_TYPE_MOTION_RESULT;
+    expect_bad_batch(b, sizeof(b));
+    memcpy(b, imu_batch_golden, sizeof(b));
     put_u16(b + 4U, 75U);
     expect_bad_batch(b, sizeof(b));
     memcpy(b, imu_batch_golden, sizeof(b));
@@ -224,6 +227,14 @@ static void test_unknown_sensor_and_nonfinite(void)
     assert(RobotMotion_DecodeImuBatch(b, sizeof(b), &batch) == ROBOT_MOTION_STATUS_OK);
     assert(batch.records[0].has_nonfinite_value == 1U);
     assert(float_to_bits(batch.records[0].values[0]) == 0x7F800000UL);
+    {
+        uint8_t encoded[sizeof(b)];
+        size_t encoded_len = 0U;
+        assert(RobotMotion_EncodeImuBatch(&batch, encoded, sizeof(encoded),
+                                          &encoded_len) == ROBOT_MOTION_STATUS_OK);
+        assert(encoded_len == sizeof(b));
+        assert(memcmp(encoded, b, sizeof(b)) == 0);
+    }
 }
 
 static void test_unknown_sensor_with_generic_record_shape(void)
