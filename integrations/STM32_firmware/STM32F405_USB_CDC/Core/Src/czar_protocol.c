@@ -66,50 +66,6 @@ uint32_t Czar_Crc32(const uint8_t *data, size_t length)
     return crc ^ 0xFFFFFFFFUL;
 }
 
-void Czar_FillPayload(uint8_t *payload,
-                      uint16_t payload_len,
-                      uint32_t session_id,
-                      uint32_t sequence)
-{
-    uint16_t i;
-
-    if (payload == NULL)
-    {
-        return;
-    }
-
-    for (i = 0U; i < payload_len; i++)
-    {
-        payload[i] = (uint8_t)(session_id + (31UL * sequence) + (17UL * i));
-    }
-}
-
-uint8_t Czar_ValidatePayload(const uint8_t *payload,
-                             uint16_t payload_len,
-                             uint32_t session_id,
-                             uint32_t sequence)
-{
-    uint16_t i;
-
-    if ((payload == NULL) || (payload_len == 0U) ||
-        (payload_len > CZAR_MAX_PAYLOAD_SIZE))
-    {
-        return 0U;
-    }
-
-    for (i = 0U; i < payload_len; i++)
-    {
-        const uint8_t expected =
-            (uint8_t)(session_id + (31UL * sequence) + (17UL * i));
-        if (payload[i] != expected)
-        {
-            return 0U;
-        }
-    }
-
-    return 1U;
-}
-
 void CzarParser_Init(CzarParser *parser)
 {
     if (parser != NULL)
@@ -277,13 +233,6 @@ static void parser_process(CzarParser *parser,
             {
                 request.status = CZAR_STATUS_LENGTH_ERROR;
             }
-            else if (Czar_ValidatePayload(request.payload,
-                                          payload_len,
-                                          request.session_id,
-                                          request.sequence) == 0U)
-            {
-                request.status = CZAR_STATUS_PAYLOAD_ERROR;
-            }
         }
 
         parser->dispatched_frame_count++;
@@ -359,19 +308,9 @@ size_t Czar_BuildResponse(uint8_t *destination,
         return 0U;
     }
 
-    if (request->status == CZAR_STATUS_OK)
-    {
-        if ((payload_len == 0U) ||
-            (payload_len != request->payload_len) ||
-            (request->payload == NULL) ||
-            (memcmp(response_payload, request->payload, payload_len) != 0))
-        {
-            return 0U;
-        }
-    }
-    else if (((request->status == CZAR_STATUS_CRC_ERROR) ||
-              (request->status == CZAR_STATUS_LENGTH_ERROR)) &&
-             (payload_len != 0U))
+    if (((request->status == CZAR_STATUS_CRC_ERROR) ||
+         (request->status == CZAR_STATUS_LENGTH_ERROR)) &&
+        (payload_len != 0U))
     {
         return 0U;
     }
