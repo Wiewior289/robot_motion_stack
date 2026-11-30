@@ -227,7 +227,7 @@ The body is exactly 40 bytes.
 | Body offset | Size | Type | Field | Meaning |
 |---:|---:|---|---|---|
 | 0 | 4 | u32 | IN_REPLY_TO_MESSAGE_ID | MESSAGE_ID of the input IMU_BATCH |
-| 4 | 4 | u32 | EVENT_ID | Monotonic STM32 event ID; zero when EVENT_TYPE is NONE |
+| 4 | 4 | u32 | EVENT_ID | STM32 event ID; zero when EVENT_TYPE is NONE |
 | 8 | 2 | u16 | DETECTOR_ID | Detector implementation identifier |
 | 10 | 2 | u16 | EVENT_TYPE | Result enum |
 | 12 | 2 | u16 | TRIGGER_SENSOR_ID | SENSOR_ID that triggered the result; zero for NONE |
@@ -290,6 +290,7 @@ For EVENT_TYPE other than NONE, TRIGGER_EVENT_TIMESTAMP_NS must be nonzero. Any
 TRIGGER_SAMPLE_SEQUENCE value in the full u32 range is valid; 0xFFFFFFFF is not reserved.
 
 For EVENT_TYPE other than NONE, EVENT_ID is nonzero and increments for each emitted event.
+The counter starts at 1 and wraps from 0xFFFFFFFF to 1; zero is reserved for NONE.
 DETECTOR_ID must be 0x0001 (BENCH_THRESHOLD_V1) in this V1 implementation profile.
 TRIGGER_SENSOR_ID, TRIGGER_SAMPLE_SEQUENCE and TRIGGER_EVENT_TIMESTAMP_NS identify the
 exact input record that triggered the event. For EVENT_TYPE = NONE, the event type and
