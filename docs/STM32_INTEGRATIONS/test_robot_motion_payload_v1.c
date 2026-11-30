@@ -71,6 +71,20 @@ static void test_golden_imu_batch(void)
            batch.records[0].values[3] < 0.101f);
 }
 
+static void test_golden_imu_batch_roundtrip(void)
+{
+    RobotMotionImuBatch batch;
+    uint8_t encoded[sizeof(imu_batch_golden)];
+    size_t encoded_len = 0U;
+
+    assert(RobotMotion_DecodeImuBatch(imu_batch_golden, sizeof(imu_batch_golden),
+                                      &batch) == ROBOT_MOTION_STATUS_OK);
+    assert(RobotMotion_EncodeImuBatch(&batch, encoded, sizeof(encoded),
+                                      &encoded_len) == ROBOT_MOTION_STATUS_OK);
+    assert(encoded_len == sizeof(imu_batch_golden));
+    assert(memcmp(encoded, imu_batch_golden, sizeof(encoded)) == 0);
+}
+
 static void test_golden_motion_result(void)
 {
     RobotMotionResult result;
@@ -295,6 +309,7 @@ static void test_motion_result_negative(void)
 int main(void)
 {
     test_golden_imu_batch();
+    test_golden_imu_batch_roundtrip();
     test_golden_motion_result();
     test_common_header_rejections();
     test_batch_header_rejections();

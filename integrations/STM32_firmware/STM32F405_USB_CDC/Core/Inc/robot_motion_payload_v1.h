@@ -104,6 +104,10 @@ typedef struct
 RobotMotionStatus RobotMotion_DecodeImuBatch(const uint8_t *data,
                                              size_t length,
                                              RobotMotionImuBatch *out_batch);
+RobotMotionStatus RobotMotion_EncodeImuBatch(const RobotMotionImuBatch *batch,
+                                             uint8_t *out_data,
+                                             size_t out_capacity,
+                                             size_t *out_length);
 RobotMotionStatus RobotMotion_DecodeMotionResult(const uint8_t *data,
                                                  size_t length,
                                                  uint32_t *out_message_id,

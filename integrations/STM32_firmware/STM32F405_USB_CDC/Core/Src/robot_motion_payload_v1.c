@@ -233,6 +233,121 @@ RobotMotionStatus RobotMotion_DecodeImuBatch(const uint8_t *data,
     return ROBOT_MOTION_STATUS_OK;
 }
 
+RobotMotionStatus RobotMotion_EncodeImuBatch(const RobotMotionImuBatch *batch,
+                                             uint8_t *out_data,
+                                             size_t out_capacity,
+                                             size_t *out_length)
+{
+    size_t body_len = ROBOT_MOTION_IMU_BATCH_HEADER_SIZE;
+    size_t total_len;
+    size_t offset;
+    uint16_t i;
+    uint64_t previous_timestamp = 0U;
+
+    if ((batch == NULL) || (out_data == NULL) || (out_length == NULL))
+        return ROBOT_MOTION_STATUS_BAD_ARGUMENT;
+    *out_length = 0U;
+    if ((batch->record_count == 0U) ||
+        (batch->record_count > ROBOT_MOTION_MAX_RECORDS))
+        return ROBOT_MOTION_STATUS_BAD_RECORD;
+
+    for (i = 0U; i < batch->record_count; i++)
+    {
+        const RobotMotionImuRecord *record = &batch->records[i];
+        uint8_t j;
+        uint8_t nonfinite = 0U;
+        size_t record_len;
+
+        if ((record->accuracy > 3U) && (record->accuracy != 0xFFU))
+            return ROBOT_MOTION_STATUS_BAD_RECORD;
+        if (record->value_format != ROBOT_MOTION_VALUE_FORMAT_F32_LE)
+            return ROBOT_MOTION_STATUS_BAD_RECORD;
+        if ((record->value_count == 0U) ||
+            (record->value_count > ROBOT_MOTION_MAX_VALUES))
+            return ROBOT_MOTION_STATUS_BAD_RECORD;
+        if ((record->sample_flags & (uint8_t)~RECORD_FLAG_MASK) != 0U)
+            return ROBOT_MOTION_STATUS_BAD_RECORD;
+        if (known_sensor_value_count_valid(record->sensor_id,
+                                           record->value_count) == 0U)
+            return ROBOT_MOTION_STATUS_BAD_RECORD;
+        if ((sensor_is_known(record->sensor_id) != 0U) &&
+            (sensor_is_uncalibrated(record->sensor_id) !=
+             ((record->sample_flags & ROBOT_MOTION_SAMPLE_FLAG_BIAS_PRESENT) ? 1U : 0U)))
+            return ROBOT_MOTION_STATUS_BAD_RECORD;
+        if ((i > 0U) && (record->event_timestamp_ns < previous_timestamp))
+            return ROBOT_MOTION_STATUS_BAD_RECORD;
+
+        for (j = 0U; j < record->value_count; j++)
+        {
+            uint32_t bits;
+            (void)memcpy(&bits, &record->values[j], sizeof(bits));
+            if (bits_are_nonfinite(bits) != 0U)
+                nonfinite = 1U;
+        }
+        if (nonfinite !=
+            ((record->sample_flags & ROBOT_MOTION_SAMPLE_FLAG_NONFINITE) ? 1U : 0U))
+            return ROBOT_MOTION_STATUS_BAD_RECORD;
+
+        record_len = ROBOT_MOTION_RECORD_HEADER_SIZE + (4U * record->value_count);
+        body_len += record_len;
+        if ((body_len + ROBOT_MOTION_HEADER_SIZE) > ROBOT_MOTION_MAX_MESSAGE_SIZE)
+            return ROBOT_MOTION_STATUS_BAD_LENGTH;
+        previous_timestamp = record->event_timestamp_ns;
+    }
+
+    if ((batch->records[0].event_timestamp_ns != batch->first_event_timestamp_ns) ||
+        (batch->records[batch->record_count - 1U].event_timestamp_ns !=
+         batch->last_event_timestamp_ns))
+        return ROBOT_MOTION_STATUS_BAD_RECORD;
+
+    total_len = ROBOT_MOTION_HEADER_SIZE + body_len;
+    if (out_capacity < total_len)
+        return ROBOT_MOTION_STATUS_BAD_LENGTH;
+
+    (void)memset(out_data, 0, total_len);
+    out_data[0] = ROBOT_MOTION_SCHEMA_VERSION;
+    out_data[1] = ROBOT_MOTION_TYPE_IMU_BATCH;
+    write_u16_le(out_data + 4U, (uint16_t)body_len);
+    write_u32_le(out_data + 8U, batch->message_id);
+
+    write_u32_le(out_data + 12U, batch->stream_id);
+    write_u64_le(out_data + 16U, batch->first_event_timestamp_ns);
+    write_u64_le(out_data + 24U, batch->last_event_timestamp_ns);
+    write_u16_le(out_data + 32U, batch->record_count);
+    /* Batch reserved field at offset 34 remains zero. */
+    write_u32_le(out_data + 36U, batch->ring_overwrite_total);
+    write_u32_le(out_data + 40U, batch->tx_queue_drop_total);
+
+    offset = ROBOT_MOTION_HEADER_SIZE + ROBOT_MOTION_IMU_BATCH_HEADER_SIZE;
+    for (i = 0U; i < batch->record_count; i++)
+    {
+        const RobotMotionImuRecord *record = &batch->records[i];
+        uint8_t j;
+        uint16_t record_len = (uint16_t)(ROBOT_MOTION_RECORD_HEADER_SIZE +
+                                         (4U * record->value_count));
+
+        write_u16_le(out_data + offset, record_len);
+        write_u16_le(out_data + offset + 2U, record->sensor_id);
+        write_u32_le(out_data + offset + 4U, record->sample_sequence);
+        write_u64_le(out_data + offset + 8U, record->event_timestamp_ns);
+        out_data[offset + 16U] = record->accuracy;
+        out_data[offset + 17U] = record->value_format;
+        out_data[offset + 18U] = record->value_count;
+        out_data[offset + 19U] = record->sample_flags;
+        for (j = 0U; j < record->value_count; j++)
+        {
+            uint32_t bits;
+            (void)memcpy(&bits, &record->values[j], sizeof(bits));
+            write_u32_le(out_data + offset + ROBOT_MOTION_RECORD_HEADER_SIZE +
+                         (4U * j), bits);
+        }
+        offset += record_len;
+    }
+
+    *out_length = total_len;
+    return ROBOT_MOTION_STATUS_OK;
+}
+
 static RobotMotionStatus validate_motion_result(const RobotMotionResult *r)
 {
     if (r == NULL)
