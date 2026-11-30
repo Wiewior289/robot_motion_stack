@@ -48,7 +48,7 @@ public final class RobotMotionPayloadV1 {
     public static final int LED_SINGLE_PULSE = 0x01;
     public static final int LED_DOUBLE_PULSE = 0x02;
 
-    public static final long NO_TRIGGER_SAMPLE_SEQUENCE = 0xFFFFFFFFL;
+    public static final int NO_TRIGGER_SAMPLE_SEQUENCE = 0;
 
     private static final int IMU_BATCH_BODY_HEADER_SIZE = 32;
     private static final int RECORD_HEADER_SIZE = 20;
@@ -185,13 +185,16 @@ public final class RobotMotionPayloadV1 {
         }
 
         int recordsLength = 0;
-        long previousTimestamp = -1L;
+        long previousTimestamp = 0L;
+        boolean hasPreviousTimestamp = false;
         for (ImuRecord record : records) {
             validateRecord(record);
-            if (Long.compareUnsigned(record.eventTimestampNs, previousTimestamp) < 0) {
+            if (hasPreviousTimestamp
+                    && Long.compareUnsigned(record.eventTimestampNs, previousTimestamp) < 0) {
                 throw new IllegalArgumentException("IMU records are not timestamp-sorted");
             }
             previousTimestamp = record.eventTimestampNs;
+            hasPreviousTimestamp = true;
             recordsLength = checkedAdd(recordsLength,
                     RECORD_HEADER_SIZE + record.getValueCount() * 4);
         }
@@ -257,7 +260,8 @@ public final class RobotMotionPayloadV1 {
         }
 
         List<ImuRecord> records = new ArrayList<>(recordCount);
-        long previousTimestamp = -1L;
+        long previousTimestamp = 0L;
+        boolean hasPreviousTimestamp = false;
         for (int i = 0; i < recordCount; i++) {
             int remaining = message.length - p;
             if (remaining < RECORD_HEADER_SIZE) {
@@ -293,7 +297,8 @@ public final class RobotMotionPayloadV1 {
             if ((sampleFlags & ~0x03) != 0) {
                 throw new IllegalArgumentException("Reserved SAMPLE_FLAGS bits are nonzero");
             }
-            if (Long.compareUnsigned(eventTimestamp, previousTimestamp) < 0) {
+            if (hasPreviousTimestamp
+                    && Long.compareUnsigned(eventTimestamp, previousTimestamp) < 0) {
                 throw new IllegalArgumentException("IMU records are not timestamp-sorted");
             }
 
@@ -308,6 +313,7 @@ public final class RobotMotionPayloadV1 {
             records.add(new ImuRecord(sensorId, sampleSequence, eventTimestamp,
                     accuracy, valueFormat, sampleFlags, values));
             previousTimestamp = eventTimestamp;
+            hasPreviousTimestamp = true;
             p = recordEnd;
         }
 
@@ -409,7 +415,7 @@ public final class RobotMotionPayloadV1 {
 
         if (r.eventType == EVENT_NONE) {
             if (r.eventId != 0 || r.triggerSensorId != 0
-                    || r.triggerSampleSequence != 0
+                    || r.triggerSampleSequence != NO_TRIGGER_SAMPLE_SEQUENCE
                     || r.triggerEventTimestampNs != 0L
                     || r.ledAction != LED_NONE
                     || (r.resultFlags & RESULT_FLAG_LED_ACTION_SCHEDULED) != 0) {
@@ -420,7 +426,6 @@ public final class RobotMotionPayloadV1 {
             boolean ledScheduled =
                     (r.resultFlags & RESULT_FLAG_LED_ACTION_SCHEDULED) != 0;
             if (r.eventId == 0 || r.triggerSensorId == 0
-                    || r.triggerSampleSequence == -1
                     || r.triggerEventTimestampNs == 0L
                     || (ledScheduled && r.ledAction != expectedLed)
                     || (!ledScheduled && r.ledAction != LED_NONE)) {
