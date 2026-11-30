@@ -15,9 +15,9 @@ A modular Android + STM32 motion-control workspace. The repository keeps indepen
 The existing USB and STM32 implementations are preserved as integrations. The IMU capture
 profile is limited to uncalibrated accelerometer/gyroscope channels and the game rotation
 vector. CZAR V1 remains the frozen transport envelope; ROBOT MOTION payload V1 now defines
-the independent application messages carried inside it. The payload contract is frozen. Its pure-Java codec is implemented; the independent C
-codec and end-to-end integration are still pending. No motor-control safety logic is
-claimed to be implemented.
+the independent application messages carried inside it. The payload contract is frozen. Its pure-Java codec and independent C codec are implemented;
+end-to-end transport/application integration remains pending. No motor-control safety logic
+is claimed to be implemented.
 
 ## Android build
 

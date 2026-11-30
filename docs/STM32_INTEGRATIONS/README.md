@@ -82,3 +82,31 @@ discontinuity reset, and response serialization with a payload different from th
 - An OK response carries the application-selected response payload; echo is not required.
 - The current main.c handler remains an echo diagnostic until the application dispatcher
   is integrated.
+
+## ROBOT MOTION payload V1 C codec (Step A)
+
+The transport-independent C application codec is in:
+
+- `integrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc/robot_motion_payload_v1.h`
+- `integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_payload_v1.c`
+
+Host-side tests are independent of CubeIDE and use only the C standard library:
+
+```sh
+cc -std=c99 -Wall -Wextra -Werror -pedantic \
+  -Iintegrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc \
+  integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_payload_v1.c \
+  docs/STM32_INTEGRATIONS/test_robot_motion_payload_v1.c \
+  -o /tmp/test_robot_motion_payload_v1
+/tmp/test_robot_motion_payload_v1
+```
+
+Expected output:
+
+```
+ROBOT MOTION payload V1 codec tests: PASS
+```
+
+The codec decodes IMU_BATCH, encodes IMU_BATCH byte-for-byte, decodes MOTION_RESULT,
+and encodes MOTION_RESULT. It has no HAL, USB CDC or CZAR dependency. The main-loop
+dispatcher, detector and LED pattern state machine remain a separate Step B.

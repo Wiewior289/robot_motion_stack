@@ -1,7 +1,7 @@
 # Robot Motion data path and module boundaries
 
-Status: application payload contract V1 frozen; Java codec implemented; C codec and
-end-to-end transport integration pending.
+Status: application payload contract V1 frozen; Java and transport-independent C codecs
+implemented; end-to-end transport/application integration pending.
 
 ## Module ownership
 
@@ -42,7 +42,9 @@ Transport adapter -> Android payload codec -> result log/UI
   queues. It converts ImuSample objects to application records but must preserve raw values.
 - ROBOT MOTION payload V1 defines application message bytes, field units, sensor IDs,
   sequence semantics and request/result meaning. The pure-Java codec now lives in
-  modules/robot_motion_payload; the future C codec must implement the same contract.
+  modules/robot_motion_payload; the independent C codec is implemented at
+  integrations/STM32_firmware/STM32F405_USB_CDC/Core/{Inc,Src}. Neither codec has USB or
+  CZAR dependencies.
   Neither codec has USB or CZAR dependencies.
 - CZAR V1 owns only transport framing, CRC, SESSION_ID, frame SEQUENCE and local transport
   timestamps. Its PAYLOAD is opaque.
