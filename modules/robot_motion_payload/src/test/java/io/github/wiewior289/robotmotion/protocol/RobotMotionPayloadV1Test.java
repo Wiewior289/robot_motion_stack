@@ -6,7 +6,6 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.util.Arrays;
-import java.util.Collections;
 import org.junit.Test;
 
 public class RobotMotionPayloadV1Test {
@@ -154,6 +153,46 @@ public class RobotMotionPayloadV1Test {
         RobotMotionPayloadV1.ImuBatch batch = new RobotMotionPayloadV1.ImuBatch(
                 1, 1, 200L, 100L, 0, 0, Arrays.asList(later, earlier));
         expectInvalid(() -> RobotMotionPayloadV1.encodeImuBatch(batch));
+    }
+
+    @Test
+    public void unknownSensorIdPreservesBiasFlagWithoutAssumingItsLayout() {
+        byte[] bytes = imuGoldenVector();
+        bytes[46] = 0x77;
+        bytes[47] = 0x77;
+        RobotMotionPayloadV1.ImuBatch batch = RobotMotionPayloadV1.decodeImuBatch(bytes);
+        assertEquals(0x7777, batch.getRecords().get(0).sensorId);
+        assertEquals(RobotMotionPayloadV1.SAMPLE_FLAG_BIAS_COMPONENTS_PRESENT,
+                batch.getRecords().get(0).sampleFlags);
+    }
+
+    @Test
+    public void sensorAccuracyMinusOneIsSerializedAsNotAvailable() {
+        RobotMotionPayloadV1.ImuRecord record = new RobotMotionPayloadV1.ImuRecord(
+                RobotMotionPayloadV1.SENSOR_ACCELEROMETER_UNCALIBRATED,
+                0, 100L, -1, RobotMotionPayloadV1.VALUE_FORMAT_F32_LE,
+                RobotMotionPayloadV1.SAMPLE_FLAG_BIAS_COMPONENTS_PRESENT,
+                new float[]{0, 0, 9.8f, 0, 0, 0});
+        RobotMotionPayloadV1.ImuBatch batch = new RobotMotionPayloadV1.ImuBatch(
+                1, 1, 100L, 100L, 0, 0, Arrays.asList(record));
+        byte[] bytes = RobotMotionPayloadV1.encodeImuBatch(batch);
+        assertEquals(0xFF, bytes[60] & 0xFF);
+        assertEquals(0xFF, RobotMotionPayloadV1.decodeImuBatch(bytes)
+                .getRecords().get(0).accuracy);
+    }
+
+    @Test
+    public void eventCanBeReportedWhenLedPatternWasNotScheduled() {
+        RobotMotionPayloadV1.MotionResult result =
+                new RobotMotionPayloadV1.MotionResult(
+                        9, 7, 8, RobotMotionPayloadV1.DETECTOR_BENCH_THRESHOLD_V1,
+                        RobotMotionPayloadV1.EVENT_IMPACT,
+                        RobotMotionPayloadV1.SENSOR_ACCELEROMETER_UNCALIBRATED,
+                        RobotMotionPayloadV1.RESULT_FLAG_DECISION_VALID,
+                        0, 100L, 20, 1, 1, 0, RobotMotionPayloadV1.LED_NONE);
+        byte[] bytes = RobotMotionPayloadV1.encodeMotionResult(result);
+        assertEquals(RobotMotionPayloadV1.EVENT_IMPACT,
+                RobotMotionPayloadV1.decodeMotionResult(bytes).eventType);
     }
 
     @Test
