@@ -153,7 +153,40 @@ CZAR tests must separately cover:
 
 The same application payload vectors must pass on Android and STM32.
 
-## 9. Explicit non-goals
+## 9. Required implementation sequence and commit boundaries
+
+Implement in two independently reviewable steps.
+
+### Step A: application codec only
+
+Create:
+- `integrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc/robot_motion_payload_v1.h`
+- `integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_payload_v1.c`
+- `docs/STM32_INTEGRATIONS/test_robot_motion_payload_v1.c` (host-side C tests)
+
+At this step:
+- do not modify `main.c`, USB CDC callbacks, Cube-generated files or CZAR source;
+- build the C codec with the host compiler, outside CubeIDE;
+- pass both literal application golden vectors and all malformed-input tests;
+- report the exact host compile/test command and output.
+
+Do not proceed to firmware integration while the independent codec tests fail.
+
+### Step B: bench integration
+
+Only after Step A is green:
+- add the application dispatcher to the STM32 main loop / request handler;
+- copy parser-owned payload bytes before the CZAR callback returns;
+- decode IMU_BATCH, run the synthetic detector and serialize MOTION_RESULT;
+- supply the new response payload to Czar_BuildResponse;
+- schedule the LED pattern through the non-blocking LED state machine;
+- keep the existing one-response-in-flight rule and CDC RX overflow handling;
+- add integration tests without changing the frozen payload or CZAR vectors.
+
+Keep the application codec API transport-agnostic. The dispatcher is the only layer allowed
+to know both the CZAR request object and the Robot Motion payload codec.
+
+## 10. Explicit non-goals
 
 Do not:
 - modify CZAR V1 wire offsets, CRC, session or sequence rules;
