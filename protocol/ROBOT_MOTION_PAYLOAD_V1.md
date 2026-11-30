@@ -137,6 +137,17 @@ RECORD_LEN includes the complete 20-byte record header and all value bytes. For
 VALUE_FORMAT = 0x01, RECORD_LEN must equal 20 + (4 * VALUE_COUNT).
 VALUE_COUNT must be in the range 1..16.
 
+For the known V1 SENSOR_ID values, the codec also validates the expected array size:
+- uncalibrated accelerometer, gyroscope and magnetic field: exactly 6 values;
+- calibrated accelerometer, gyroscope, magnetic field, gravity and linear acceleration:
+  exactly 3 values;
+- pressure: exactly 1 value;
+- rotation vector and game rotation vector: 3..5 values, preserving the exact reported
+  Android array length and component order.
+
+Unknown SENSOR_ID values may use any VALUE_COUNT from 1 through 16. The receiver validates
+their record boundary and generic flags, preserves the record, and may skip its values.
+
 VALUE_FORMAT registry:
 
 | Value | Name | Meaning |
@@ -170,8 +181,11 @@ SAMPLE_FLAGS:
 | 2..7 | Reserved | Must be zero |
 
 For a non-finite value, the receiver preserves the record but must exclude that record from
-numeric event analysis. Uncalibrated sensor records must set BIAS_COMPONENTS_PRESENT.
-Other sensor records must clear it.
+numeric event analysis. Known uncalibrated sensor records must set BIAS_COMPONENTS_PRESENT;
+other known V1 sensor records must clear it. For an unknown SENSOR_ID, the receiver does not
+infer bias layout from the identifier and preserves the flag for the application-specific
+consumer. All records must set NONFINITE_VALUE_PRESENT exactly when one or more values are
+NaN or infinity.
 
 ### 5.3 V1 SENSOR_ID registry
 
@@ -257,8 +271,12 @@ LED_ACTION values:
 | 0x01 | SINGLE_PULSE | One non-blocking pulse |
 | 0x02 | DOUBLE_PULSE | Two non-blocking pulses |
 
-Bench mapping: IMPACT -> SINGLE_PULSE; LIFT_Z -> DOUBLE_PULSE; NONE -> NONE.
-This mapping validates the test loop only. It is not a production safety policy.
+Bench mapping when scheduling succeeds: IMPACT -> SINGLE_PULSE; LIFT_Z -> DOUBLE_PULSE;
+NONE -> NONE. For an IMPACT or LIFT_Z result, the detector result remains valid even when
+the LED state machine cannot accept a new pattern: in that case LED_ACTION = NONE and
+LED_ACTION_SCHEDULED remains clear. When LED_ACTION is nonzero, the scheduled flag must
+be set and the action must match the event mapping. This mapping validates the test loop
+only. It is not a production safety policy.
 
 For EVENT_TYPE = NONE:
 - EVENT_ID = 0;
