@@ -68,7 +68,7 @@ public final class RobotMotionPayloadV1 {
         public ImuRecord(int sensorId, int sampleSequence, long eventTimestampNs,
                          int accuracy, int valueFormat, int sampleFlags, float[] values) {
             if (values == null) throw new IllegalArgumentException("values == null");
-            this.sensorId = sensorId & 0xFFFF;
+            this.sensorId = sensorId;
             this.sampleSequence = sampleSequence;
             this.eventTimestampNs = eventTimestampNs;
             // SensorEvent may report -1 (not available); wire representation is 0xFF.
@@ -390,6 +390,9 @@ public final class RobotMotionPayloadV1 {
                 || r.recordsRejected < 0 || r.recordsRejected > 0xFFFF) {
             throw new IllegalArgumentException("MOTION_RESULT field out of range");
         }
+        if (r.detectorId != DETECTOR_BENCH_THRESHOLD_V1) {
+            throw new IllegalArgumentException("Unsupported DETECTOR_ID");
+        }
         if ((r.resultFlags & ~0x0003) != 0) {
             throw new IllegalArgumentException("Reserved RESULT_FLAGS bits are nonzero");
         }
@@ -406,7 +409,7 @@ public final class RobotMotionPayloadV1 {
 
         if (r.eventType == EVENT_NONE) {
             if (r.eventId != 0 || r.triggerSensorId != 0
-                    || r.triggerSampleSequence != -1
+                    || r.triggerSampleSequence != 0
                     || r.triggerEventTimestampNs != 0L
                     || r.ledAction != LED_NONE
                     || (r.resultFlags & RESULT_FLAG_LED_ACTION_SCHEDULED) != 0) {
@@ -430,6 +433,9 @@ public final class RobotMotionPayloadV1 {
 
     private static void validateRecord(ImuRecord r) {
         if (r == null) throw new IllegalArgumentException("Null IMU record");
+        if (r.sensorId < 0 || r.sensorId > 0xFFFF) {
+            throw new IllegalArgumentException("SENSOR_ID out of range");
+        }
         if (r.valueFormat != VALUE_FORMAT_F32_LE) {
             throw new IllegalArgumentException("Unsupported VALUE_FORMAT");
         }
