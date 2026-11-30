@@ -232,7 +232,7 @@ The body is exactly 40 bytes.
 | 10 | 2 | u16 | EVENT_TYPE | Result enum |
 | 12 | 2 | u16 | TRIGGER_SENSOR_ID | SENSOR_ID that triggered the result; zero for NONE |
 | 14 | 2 | u16 | RESULT_FLAGS | Result validity / LED scheduling flags |
-| 16 | 4 | u32 | TRIGGER_SAMPLE_SEQUENCE | Source sample sequence; 0xFFFFFFFF for NONE |
+| 16 | 4 | u32 | TRIGGER_SAMPLE_SEQUENCE | Source sample sequence; zero for NONE |
 | 20 | 8 | u64 | TRIGGER_EVENT_TIMESTAMP_NS | Original Android event timestamp; zero for NONE |
 | 28 | 4 | u32 | ANALYSIS_DURATION_US | Detector execution duration measured on STM32 |
 | 32 | 2 | u16 | RECORDS_RECEIVED | Structurally decoded records in the input batch |
@@ -281,14 +281,17 @@ only. It is not a production safety policy.
 For EVENT_TYPE = NONE:
 - EVENT_ID = 0;
 - TRIGGER_SENSOR_ID = 0;
-- TRIGGER_SAMPLE_SEQUENCE = 0xFFFFFFFF;
+- TRIGGER_SAMPLE_SEQUENCE = 0;
 - TRIGGER_EVENT_TIMESTAMP_NS = 0;
 - LED_ACTION = NONE;
 - DECISION_VALID is set when the batch was successfully analyzed.
 
 For EVENT_TYPE other than NONE, EVENT_ID is nonzero and increments for each emitted event.
+DETECTOR_ID must be 0x0001 (BENCH_THRESHOLD_V1) in this V1 implementation profile.
 TRIGGER_SENSOR_ID, TRIGGER_SAMPLE_SEQUENCE and TRIGGER_EVENT_TIMESTAMP_NS identify the
-exact input record that triggered the event.
+exact input record that triggered the event. For EVENT_TYPE = NONE, the event type and
+zero trigger sensor ID identify the absence of a trigger; the sequence field is set to zero.
+This avoids reserving a legitimate per-sensor SAMPLE_SEQUENCE value at wraparound.
 
 RECORDS_RECEIVED = RECORDS_USED + RECORDS_REJECTED.
 ANALYSIS_DURATION_US measures only the detector function, from immediately before its
