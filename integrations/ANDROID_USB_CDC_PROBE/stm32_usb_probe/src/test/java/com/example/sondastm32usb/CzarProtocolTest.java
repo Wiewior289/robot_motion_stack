@@ -144,21 +144,27 @@ public class CzarProtocolTest {
     public void diagnosticCrcErrorMustHaveEmptyPayload() {
         CzarProtocol.Response response = decode(response(7, 8, new byte[0],
                 CzarProtocol.STATUS_CRC_ERROR, 20, 25));
-        assertNull(CzarProtocol.validateResponse(response, 7, 8, new byte[] {1}));
+        assertNull(CzarProtocol.validateResponse(response, 7, 8));
         CzarProtocol.Response invalid = decode(response(7, 8, new byte[] {1},
                 CzarProtocol.STATUS_CRC_ERROR, 20, 25));
-        assertNotNull(CzarProtocol.validateResponse(invalid, 7, 8, new byte[] {1}));
+        assertNotNull(CzarProtocol.validateResponse(invalid, 7, 8));
     }
 
     @Test
-    public void responseValidationChecksSessionSequenceAndEcho() {
+    public void responseValidationChecksOnlySessionSequenceAndTransportStatus() {
         byte[] payload = new byte[] {7, 8, 9};
         CzarProtocol.Response response = decode(response(0x1234, 99, payload, 0, 1, 2));
-        assertNull(CzarProtocol.validateResponse(response, 0x1234, 99, payload));
-        assertNotNull(CzarProtocol.validateResponse(response, 0x1235, 99, payload));
-        assertNotNull(CzarProtocol.validateResponse(response, 0x1234, 100, payload));
-        assertNotNull(CzarProtocol.validateResponse(response, 0x1234, 99,
-                new byte[] {7, 8, 0}));
+        assertNull(CzarProtocol.validateResponse(response, 0x1234, 99));
+        assertNotNull(CzarProtocol.validateResponse(response, 0x1235, 99));
+        assertNotNull(CzarProtocol.validateResponse(response, 0x1234, 100));
+    }
+
+    @Test
+    public void echoValidationRemainsAnOptionalDiagnosticPolicy() {
+        byte[] payload = new byte[] {7, 8, 9};
+        CzarProtocol.Response response = decode(response(0x1234, 99, payload, 0, 1, 2));
+        assertNull(CzarProtocol.validateEchoPayload(response, payload));
+        assertNotNull(CzarProtocol.validateEchoPayload(response, new byte[] {7, 8, 0}));
     }
 
     @Test
