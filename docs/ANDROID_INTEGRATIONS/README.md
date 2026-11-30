@@ -12,7 +12,8 @@ Generic Android USB Host diagnostic and CZAR V1 protocol benchmark for the STM32
 - Claims interfaces and optionally asserts DTR/RTS.
 - Receives USB bulk-IN data on a dedicated reader thread and sends requests on a separate executor.
 - Implements CZAR V1 request encoding, incremental response decoding, CRC validation,
-  session/sequence matching, diagnostic payload-pattern generation/echo validation and RTT measurement.
+  session/sequence matching and RTT measurement.
+- Separates generic response-envelope validation from the benchmark-only payload echo check.
 - Provides a stop-and-wait payload-size sweep for 1, 16, 32, 63, 64, 65, 128, 256, 512, 1024 and 2048-byte payloads.
 
 ## CZAR V1
@@ -21,10 +22,11 @@ The wire format is frozen. All multi-byte fields are little-endian. CRC is CRC-3
 
 See [CZAR_V1.md](CZAR_V1.md) for exact offsets, status values, timestamp semantics and the shared CRC reference vector.
 
-The benchmark uses one outstanding request at a time. Its payload echo check is a
-benchmark-specific application policy; it is not a CZAR transport rule. The generic
-CZAR response payload may have different bytes and length from the request. A timeout
-aborts the sweep rather than sending another request into an uncertain stream.
+The benchmark uses one outstanding request at a time. `validateResponse()` checks only
+the CZAR response envelope and request correlation. `validateEchoPayload()` is called
+separately by this benchmark to verify its synthetic pattern. A generic CZAR response
+payload may have different bytes and length from the request. A timeout aborts the sweep
+rather than sending another request into an uncertain stream.
 
 The separate application contract for IMU_BATCH and MOTION_RESULT is
 [ROBOT_MOTION_PAYLOAD_V1.md](../../protocol/ROBOT_MOTION_PAYLOAD_V1.md). The USB Probe
