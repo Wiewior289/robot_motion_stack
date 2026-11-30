@@ -11,7 +11,12 @@ A modular Android + STM32 motion-control workspace. The repository keeps indepen
 - `protocol/`: canonical protocol contracts and golden vectors.
 - `info/`: raw hardware observations and sensor logs. These files are retained as evidence, not treated as protocol specifications.
 
-The existing USB and STM32 implementations are preserved as integrations. The IMU capture profile is limited to confirmed uncalibrated accelerometer/gyroscope channels and the game rotation vector. The new control architecture is documented separately; it does not modify the frozen CZAR V1 wire format or claim that motor-control safety logic is already implemented.
+The existing USB and STM32 implementations are preserved as integrations. The IMU capture
+profile is limited to uncalibrated accelerometer/gyroscope channels and the game rotation
+vector. CZAR V1 remains the frozen transport envelope; ROBOT MOTION payload V1 now defines
+the independent application messages carried inside it. The payload contract is frozen,
+but its Java/C codecs and end-to-end integration are still pending. No motor-control safety
+logic is claimed to be implemented.
 
 ## Android build
 
@@ -49,6 +54,7 @@ Open `integrations/STM32_firmware/STM32F405_USB_CDC/STM32F405_USB_CDC.ioc` or th
 3. `protocol/CZAR_V1.md` is the canonical CZAR V1 contract. Do not silently change its wire format.
 4. Raw sensor samples retain their Android event timestamp and are stored separately from filtered values.
 5. Requested sensor sampling periods are requests, not timing guarantees. Measure event timestamp deltas and callback latency.
-6. Do not infer a final IMU-to-STM32 payload layout until units, scales, filtering and timing are measured.
+6. Treat protocol/ROBOT_MOTION_PAYLOAD_V1.md as the frozen application byte contract. Keep
+   sensor acquisition, application serialization and transport framing in separate modules.
 
-See [repository layout](docs/architecture/REPOSITORY_LAYOUT.md), [Android IMU pipeline](docs/architecture/ANDROID_IMU_PIPELINE.md), [robot control/link architecture](docs/architecture/ROBOT_CONTROL_LINK_AND_SAFETY.md) and the [module contract](modules/android_imu_probe/MODULE_CONTRACT.md).
+See [repository layout](docs/architecture/REPOSITORY_LAYOUT.md), [Android IMU pipeline](docs/architecture/ANDROID_IMU_PIPELINE.md), [robot control/link architecture](docs/architecture/ROBOT_CONTROL_LINK_AND_SAFETY.md), [Robot Motion data path](docs/architecture/ROBOT_MOTION_DATA_PATH.md), [application payload V1](protocol/ROBOT_MOTION_PAYLOAD_V1.md), [payload golden vectors](protocol/ROBOT_MOTION_PAYLOAD_V1_GOLDEN_VECTORS.md), [STM32 implementation handoff](docs/STM32_INTEGRATIONS/ROBOT_MOTION_PAYLOAD_V1_HANDOFF.md) and the [IMU module contract](modules/android_imu_probe/MODULE_CONTRACT.md).
