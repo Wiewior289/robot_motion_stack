@@ -189,10 +189,12 @@ public class RobotMotionPayloadV1Test {
                         RobotMotionPayloadV1.EVENT_IMPACT,
                         RobotMotionPayloadV1.SENSOR_ACCELEROMETER_UNCALIBRATED,
                         RobotMotionPayloadV1.RESULT_FLAG_DECISION_VALID,
-                        0, 100L, 20, 1, 1, 0, RobotMotionPayloadV1.LED_NONE);
+                        -1, 100L, 20, 1, 1, 0, RobotMotionPayloadV1.LED_NONE);
         byte[] bytes = RobotMotionPayloadV1.encodeMotionResult(result);
-        assertEquals(RobotMotionPayloadV1.EVENT_IMPACT,
-                RobotMotionPayloadV1.decodeMotionResult(bytes).eventType);
+        RobotMotionPayloadV1.MotionResult decoded =
+                RobotMotionPayloadV1.decodeMotionResult(bytes);
+        assertEquals(RobotMotionPayloadV1.EVENT_IMPACT, decoded.eventType);
+        assertEquals(-1, decoded.triggerSampleSequence); // 0xFFFFFFFF remains a valid u32 sample sequence.
     }
 
     @Test
