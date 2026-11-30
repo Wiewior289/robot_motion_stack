@@ -58,7 +58,7 @@ public class CzarProtocolTest {
                 session, sequence, applicationResponse, CzarProtocol.STATUS_OK, 100, 250));
 
         assertNull(CzarProtocol.validateResponse(decoded, session, sequence));
-        assertEquals("PAYLOAD echo mismatch",
+        assertEquals("Echo PAYLOAD_LEN mismatch",
                 CzarProtocol.validateEchoPayload(decoded, requestPayload));
         assertNull(CzarProtocol.validateEchoPayload(decoded, applicationResponse));
     }
