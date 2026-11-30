@@ -25,6 +25,33 @@ static void capture_frame(void *context, const CzarRequest *request)
     }
 }
 
+static void test_fill_payload(uint8_t *payload,
+                              uint16_t payload_len,
+                              uint32_t session_id,
+                              uint32_t sequence)
+{
+    uint16_t i;
+    for (i = 0U; i < payload_len; i++)
+    {
+        payload[i] = (uint8_t)(session_id + (31UL * sequence) + (17UL * i));
+    }
+}
+
+static uint8_t test_validate_payload(const uint8_t *payload,
+                                     uint16_t payload_len,
+                                     uint32_t session_id,
+                                     uint32_t sequence)
+{
+    uint16_t i;
+    if ((payload == NULL) || (payload_len == 0U)) return 0U;
+    for (i = 0U; i < payload_len; i++)
+    {
+        if (payload[i] != (uint8_t)(session_id + (31UL * sequence) + (17UL * i)))
+            return 0U;
+    }
+    return 1U;
+}
+
 static size_t make_request(uint8_t *out,
                            uint8_t version,
                            uint8_t type,
@@ -103,7 +130,7 @@ static void test_shared_golden_wire_vectors(void)
     size_t request_len;
     size_t response_len;
 
-    Czar_FillPayload(payload, sizeof(payload), 0x78563412UL, 0x0C0B0A09UL);
+    test_fill_payload(payload, sizeof(payload), 0x78563412UL, 0x0C0B0A09UL);
     request_len = make_request(request_bytes, CZAR_VERSION, CZAR_TYPE_REQUEST,
                                0x78563412UL, 0x0C0B0A09UL,
                                0x0807060504030201ULL, sizeof(payload), payload);
@@ -137,13 +164,13 @@ static void test_payload_pattern(void)
 {
     uint8_t payload[37];
 
-    Czar_FillPayload(payload, (uint16_t)sizeof(payload), 0x11223344UL, 0x01020304UL);
-    assert(Czar_ValidatePayload(payload, (uint16_t)sizeof(payload),
+    test_fill_payload(payload, (uint16_t)sizeof(payload), 0x11223344UL, 0x01020304UL);
+    assert(test_validate_payload(payload, (uint16_t)sizeof(payload),
                                 0x11223344UL, 0x01020304UL) == 1U);
     payload[11] ^= 0x01U;
-    assert(Czar_ValidatePayload(payload, (uint16_t)sizeof(payload),
+    assert(test_validate_payload(payload, (uint16_t)sizeof(payload),
                                 0x11223344UL, 0x01020304UL) == 0U);
-    assert(Czar_ValidatePayload(payload, 0U, 1U, 1U) == 0U);
+    assert(test_validate_payload(payload, 0U, 1U, 1U) == 0U);
 }
 
 static void test_fragmented_frame(void)
@@ -155,7 +182,7 @@ static void test_fragmented_frame(void)
     size_t frame_len;
     size_t i;
 
-    Czar_FillPayload(payload, (uint16_t)sizeof(payload), 0x12345678UL, 7U);
+    test_fill_payload(payload, (uint16_t)sizeof(payload), 0x12345678UL, 7U);
     frame_len = make_request(frame, CZAR_VERSION, CZAR_TYPE_REQUEST,
                              0x12345678UL, 7U, 0x0102030405060708ULL,
                              (uint16_t)sizeof(payload), payload);
@@ -185,8 +212,8 @@ static void test_concatenated_frames(void)
     size_t len_a;
     size_t len_b;
 
-    Czar_FillPayload(payload_a, sizeof(payload_a), 1U, 10U);
-    Czar_FillPayload(payload_b, sizeof(payload_b), 2U, 11U);
+    test_fill_payload(payload_a, sizeof(payload_a), 1U, 10U);
+    test_fill_payload(payload_b, sizeof(payload_b), 2U, 11U);
     len_a = make_request(stream, CZAR_VERSION, CZAR_TYPE_REQUEST,
                         1U, 10U, 100U, sizeof(payload_a), payload_a);
     len_b = make_request(stream + len_a, CZAR_VERSION, CZAR_TYPE_REQUEST,
@@ -210,11 +237,11 @@ static void test_crc_error_then_valid_frame(void)
     size_t bad_len;
     size_t good_len;
 
-    Czar_FillPayload(payload, sizeof(payload), 9U, 12U);
+    test_fill_payload(payload, sizeof(payload), 9U, 12U);
     bad_len = make_request(bad, CZAR_VERSION, CZAR_TYPE_REQUEST,
                            9U, 12U, 1U, sizeof(payload), payload);
     bad[bad_len - 1U] ^= 0x80U;
-    Czar_FillPayload(payload, sizeof(payload), 9U, 13U);
+    test_fill_payload(payload, sizeof(payload), 9U, 13U);
     good_len = make_request(good, CZAR_VERSION, CZAR_TYPE_REQUEST,
                             9U, 13U, 2U, sizeof(payload), payload);
 
@@ -258,7 +285,7 @@ static void test_unsupported_version_is_silent(void)
     uint8_t frame[64];
     size_t frame_len;
 
-    Czar_FillPayload(payload, sizeof(payload), 8U, 2U);
+    test_fill_payload(payload, sizeof(payload), 8U, 2U);
     frame_len = make_request(frame, 0x02U, CZAR_TYPE_REQUEST,
                              8U, 2U, 3U, sizeof(payload), payload);
 
@@ -277,7 +304,7 @@ static void test_magic_inside_payload_is_data(void)
     uint8_t frame[96];
     size_t frame_len;
 
-    Czar_FillPayload(payload, sizeof(payload), 10U, 1U);
+    test_fill_payload(payload, sizeof(payload), 10U, 1U);
     payload[8] = 0x43U;
     payload[9] = 0x5AU;
     payload[10] = 0x41U;
@@ -290,7 +317,29 @@ static void test_magic_inside_payload_is_data(void)
     CzarParser_Feed(&parser, frame, frame_len, capture_frame, &capture);
 
     assert(capture.count == 1U);
-    assert(capture.last.status == CZAR_STATUS_PAYLOAD_ERROR);
+    assert(capture.last.status == CZAR_STATUS_OK);
+    assert(memcmp(capture.payload_copy, payload, sizeof(payload)) == 0);
+}
+
+static void test_arbitrary_non_pattern_payload_is_transport_data(void)
+{
+    CzarParser parser;
+    TestCapture capture = {0};
+    static const uint8_t payload[] = {
+        0x00U, 0xFFU, 0x01U, 0x02U, 0x7FU, 0x80U, 0x43U, 0x5AU
+    };
+    uint8_t frame[64];
+    size_t frame_len = make_request(frame, CZAR_VERSION, CZAR_TYPE_REQUEST,
+                                    0x1234U, 0x5678U, 0x0102030405060708ULL,
+                                    (uint16_t)sizeof(payload), payload);
+
+    CzarParser_Init(&parser);
+    CzarParser_Feed(&parser, frame, frame_len, capture_frame, &capture);
+
+    assert(capture.count == 1U);
+    assert(capture.last.status == CZAR_STATUS_OK);
+    assert(capture.last.payload_len == sizeof(payload));
+    assert(memcmp(capture.payload_copy, payload, sizeof(payload)) == 0);
 }
 
 static void test_maximum_payload_frame(void)
@@ -301,7 +350,7 @@ static void test_maximum_payload_frame(void)
     uint8_t frame[CZAR_REQUEST_MAX_FRAME_SIZE];
     size_t frame_len;
 
-    Czar_FillPayload(payload, CZAR_MAX_PAYLOAD_SIZE, 0xAABBCCDDUL, 0x10203040UL);
+    test_fill_payload(payload, CZAR_MAX_PAYLOAD_SIZE, 0xAABBCCDDUL, 0x10203040UL);
     frame_len = make_request(frame, CZAR_VERSION, CZAR_TYPE_REQUEST,
                              0xAABBCCDDUL, 0x10203040UL,
                              0x8877665544332211ULL,
@@ -337,7 +386,7 @@ static void test_invalid_length_resynchronizes(void)
     stream[14] = 0x01U;
     stream[15] = 0x08U; /* 2049 bytes: reject immediately. */
 
-    Czar_FillPayload(payload, sizeof(payload), 17U, 3U);
+    test_fill_payload(payload, sizeof(payload), 17U, 3U);
     valid_len = make_request(stream + prefix_len, CZAR_VERSION, CZAR_TYPE_REQUEST,
                              17U, 3U, 9U, sizeof(payload), payload);
 
@@ -359,7 +408,7 @@ static void test_magic_split_across_chunks(void)
     static const uint8_t prefix[] = { 0x99U, 0x00U, 0x43U, 0x5AU, 0x41U };
     size_t frame_len;
 
-    Czar_FillPayload(payload, sizeof(payload), 33U, 6U);
+    test_fill_payload(payload, sizeof(payload), 33U, 6U);
     frame_len = make_request(frame, CZAR_VERSION, CZAR_TYPE_REQUEST,
                              33U, 6U, 10U, sizeof(payload), payload);
 
@@ -380,7 +429,7 @@ static void test_discontinuity_drops_partial_frame(void)
     uint8_t frame[80];
     size_t frame_len;
 
-    Czar_FillPayload(payload, sizeof(payload), 44U, 7U);
+    test_fill_payload(payload, sizeof(payload), 44U, 7U);
     frame_len = make_request(frame, CZAR_VERSION, CZAR_TYPE_REQUEST,
                              44U, 7U, 11U, sizeof(payload), payload);
 
@@ -397,6 +446,44 @@ static void test_discontinuity_drops_partial_frame(void)
     assert(capture.last.status == CZAR_STATUS_OK);
 }
 
+static void test_response_payload_is_independent_of_request(void)
+{
+    CzarRequest request;
+    static const uint8_t request_payload[] = {0x10U, 0x20U, 0x30U, 0x40U};
+    static const uint8_t response_payload[] = {0xA1U, 0xB2U, 0xC3U};
+    uint8_t response[CZAR_RESPONSE_MAX_FRAME_SIZE];
+    size_t response_len;
+    uint32_t expected_crc;
+    uint32_t actual_crc;
+
+    (void)memset(&request, 0, sizeof(request));
+    request.version = CZAR_VERSION;
+    request.type = CZAR_TYPE_REQUEST;
+    request.session_id = 0x11223344UL;
+    request.sequence = 0x55667788UL;
+    request.payload_len = (uint16_t)sizeof(request_payload);
+    request.payload = request_payload;
+    request.status = CZAR_STATUS_OK;
+
+    response_len = Czar_BuildResponse(response, sizeof(response), &request,
+                                      100U, 250U,
+                                      response_payload, (uint16_t)sizeof(response_payload));
+    assert(response_len == CZAR_RESPONSE_HEADER_SIZE +
+                           sizeof(response_payload) + CZAR_CRC_SIZE);
+    assert(response[14] == sizeof(response_payload));
+    assert(response[15] == 0U);
+    assert(memcmp(response + CZAR_RESPONSE_HEADER_SIZE,
+                  response_payload, sizeof(response_payload)) == 0);
+
+    expected_crc = Czar_Crc32(response + 4U,
+                              (size_t)(21U + sizeof(response_payload)));
+    actual_crc = (uint32_t)response[response_len - 4U] |
+                 ((uint32_t)response[response_len - 3U] << 8) |
+                 ((uint32_t)response[response_len - 2U] << 16) |
+                 ((uint32_t)response[response_len - 1U] << 24);
+    assert(actual_crc == expected_crc);
+}
+
 static void test_response_serialization(void)
 {
     CzarRequest request;
@@ -406,7 +493,7 @@ static void test_response_serialization(void)
     uint32_t expected_crc;
     uint32_t actual_crc;
 
-    Czar_FillPayload(payload, sizeof(payload), 0x11223344UL, 0x01020304UL);
+    test_fill_payload(payload, sizeof(payload), 0x11223344UL, 0x01020304UL);
     (void)memset(&request, 0, sizeof(request));
     request.version = CZAR_VERSION;
     request.type = CZAR_TYPE_REQUEST;
@@ -458,10 +545,12 @@ int main(void)
     test_zero_length_and_unknown_type();
     test_unsupported_version_is_silent();
     test_magic_inside_payload_is_data();
+    test_arbitrary_non_pattern_payload_is_transport_data();
     test_maximum_payload_frame();
     test_invalid_length_resynchronizes();
     test_magic_split_across_chunks();
     test_discontinuity_drops_partial_frame();
+    test_response_payload_is_independent_of_request();
     test_response_serialization();
 
     (void)puts("CZAR V1 protocol tests: PASS");
