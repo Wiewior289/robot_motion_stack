@@ -286,6 +286,9 @@ For EVENT_TYPE = NONE:
 - LED_ACTION = NONE;
 - DECISION_VALID is set when the batch was successfully analyzed.
 
+For EVENT_TYPE other than NONE, TRIGGER_EVENT_TIMESTAMP_NS must be nonzero. Any
+TRIGGER_SAMPLE_SEQUENCE value in the full u32 range is valid; 0xFFFFFFFF is not reserved.
+
 For EVENT_TYPE other than NONE, EVENT_ID is nonzero and increments for each emitted event.
 DETECTOR_ID must be 0x0001 (BENCH_THRESHOLD_V1) in this V1 implementation profile.
 TRIGGER_SENSOR_ID, TRIGGER_SAMPLE_SEQUENCE and TRIGGER_EVENT_TIMESTAMP_NS identify the
