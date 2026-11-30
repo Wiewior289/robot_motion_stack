@@ -18,7 +18,9 @@ robot_motion_stack/
 │   ├── ANDROID_MOTION_PROBE/app/
 │   └── STM32_firmware/STM32F405_USB_CDC/
 ├── protocol/
-│   └── CZAR_V1.md
+│   ├── CZAR_V1.md
+│   ├── ROBOT_MOTION_PAYLOAD_V1.md
+│   └── ROBOT_MOTION_PAYLOAD_V1_GOLDEN_VECTORS.md
 ├── tests/
 │   └── README.md
 ├── docs/
@@ -35,7 +37,9 @@ robot_motion_stack/
 - `integrations/ANDROID_MOTION_PROBE/app` is the first concrete APK using the IMU module. It owns UI and CSV file output.
 - `integrations/ANDROID_USB_CDC_PROBE/stm32_usb_probe` remains a separate USB diagnostic APK. Its CZAR V1 implementation and stop-and-wait benchmark are not merged into the IMU application yet.
 - `integrations/STM32_firmware/STM32F405_USB_CDC` remains a CubeIDE project. The firmware sources are not moved until an extraction can preserve the CubeIDE project configuration.
-- `protocol/` holds canonical wire contracts and cross-platform golden vectors.
+- `protocol/` holds canonical transport and application contracts plus separate golden
+  vectors. CZAR V1 frames an opaque payload; Robot Motion payload V1 defines the messages
+  inside it without depending on USB or CZAR.
 - `info/` contains original observations. New interpretations belong in `docs/measurements/`, leaving evidence unchanged.
 
 ## Why the Gradle root is under android/
@@ -44,7 +48,9 @@ This lets the Android projects share plugin/dependency configuration while keepi
 
 ## Not done yet
 
-- No final IMU-to-CZAR payload layout is declared.
-- No motor-control protocol or control law is added.
+- Robot Motion application payload V1 is frozen; Java/C codecs and end-to-end transport
+  integration are still pending.
+- HEARTBEAT, MOTION_COMMAND, VISION_EVENT and production motor-control semantics remain
+  reserved / not implemented.
 - STM32 protocol source extraction into a portable module is deferred until CubeIDE linkage is verified.
 - No NDK/JNI module is created before there is native code to compile.
