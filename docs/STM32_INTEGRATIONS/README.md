@@ -37,9 +37,10 @@ diagnostic benchmark. That is an application policy, not a CZAR V1 requirement.
 The generic response builder accepts a caller-selected response payload that may
 differ in content and length from the request. This is required for MOTION_RESULT.
 
-The current firmware emits empty payloads for non-OK diagnostic statuses. The
-application adapter maps malformed application payloads to PAYLOAD_ERROR and
-unsupported application message types to UNSUPPORTED_TYPE.
+The current firmware emits empty payloads for non-OK diagnostic statuses. The planned
+application adapter must map malformed application payloads to PAYLOAD_ERROR and
+unsupported application message types to UNSUPPORTED_TYPE. That dispatcher is not
+implemented in the current main.c yet.
 
 ## Host-side synthetic tests
 
