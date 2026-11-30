@@ -92,6 +92,7 @@ adb pull /sdcard/Android/data/io.github.wiewior289.robotmotion.motionprobe/files
 - Calibration and bias compensation.
 - Pressure-to-altitude conversion.
 - Resampling and synchronization between sensors with different rates.
-- IMU_DATA_V1 wire contract and binary scaling.
-- USB streaming or changes to CZAR V1.
+- ROBOT MOTION application payload V1 is now specified separately in protocol/; its Java
+  codec and USB transport integration are still pending.
+- USB streaming integration. CZAR V1 framing remains unchanged.
 - JNI/NDK. Current acquisition and initial filtering are Java-only.
