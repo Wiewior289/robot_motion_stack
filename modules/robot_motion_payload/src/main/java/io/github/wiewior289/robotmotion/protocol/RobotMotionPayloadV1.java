@@ -1,6 +1,5 @@
 package io.github.wiewior289.robotmotion.protocol;
 
-import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -72,7 +71,8 @@ public final class RobotMotionPayloadV1 {
             this.sensorId = sensorId & 0xFFFF;
             this.sampleSequence = sampleSequence;
             this.eventTimestampNs = eventTimestampNs;
-            this.accuracy = accuracy;
+            // SensorEvent may report -1 (not available); wire representation is 0xFF.
+            this.accuracy = accuracy == -1 ? 0xFF : accuracy;
             this.valueFormat = valueFormat;
             this.sampleFlags = sampleFlags;
             this.values = values.clone();
@@ -188,7 +188,7 @@ public final class RobotMotionPayloadV1 {
         long previousTimestamp = -1L;
         for (ImuRecord record : records) {
             validateRecord(record);
-            if (record.eventTimestampNs < previousTimestamp) {
+            if (Long.compareUnsigned(record.eventTimestampNs, previousTimestamp) < 0) {
                 throw new IllegalArgumentException("IMU records are not timestamp-sorted");
             }
             previousTimestamp = record.eventTimestampNs;
@@ -293,7 +293,7 @@ public final class RobotMotionPayloadV1 {
             if ((sampleFlags & ~0x03) != 0) {
                 throw new IllegalArgumentException("Reserved SAMPLE_FLAGS bits are nonzero");
             }
-            if (eventTimestamp < previousTimestamp) {
+            if (Long.compareUnsigned(eventTimestamp, previousTimestamp) < 0) {
                 throw new IllegalArgumentException("IMU records are not timestamp-sorted");
             }
 
@@ -400,6 +400,10 @@ public final class RobotMotionPayloadV1 {
             throw new IllegalArgumentException("RECORDS_USED + RECORDS_REJECTED != RECORDS_RECEIVED");
         }
 
+        if (r.ledAction < LED_NONE || r.ledAction > LED_DOUBLE_PULSE) {
+            throw new IllegalArgumentException("Unsupported LED_ACTION");
+        }
+
         if (r.eventType == EVENT_NONE) {
             if (r.eventId != 0 || r.triggerSensorId != 0
                     || r.triggerSampleSequence != -1
@@ -410,18 +414,17 @@ public final class RobotMotionPayloadV1 {
             }
         } else if (r.eventType == EVENT_IMPACT || r.eventType == EVENT_LIFT_Z) {
             int expectedLed = r.eventType == EVENT_IMPACT ? LED_SINGLE_PULSE : LED_DOUBLE_PULSE;
+            boolean ledScheduled =
+                    (r.resultFlags & RESULT_FLAG_LED_ACTION_SCHEDULED) != 0;
             if (r.eventId == 0 || r.triggerSensorId == 0
                     || r.triggerSampleSequence == -1
                     || r.triggerEventTimestampNs == 0L
-                    || r.ledAction != expectedLed
-                    || (r.resultFlags & RESULT_FLAG_LED_ACTION_SCHEDULED) == 0) {
+                    || (ledScheduled && r.ledAction != expectedLed)
+                    || (!ledScheduled && r.ledAction != LED_NONE)) {
                 throw new IllegalArgumentException("Invalid event trigger or LED fields");
             }
         } else {
             throw new IllegalArgumentException("Unsupported EVENT_TYPE");
-        }
-        if (r.ledAction < LED_NONE || r.ledAction > LED_DOUBLE_PULSE) {
-            throw new IllegalArgumentException("Unsupported LED_ACTION");
         }
     }
 
@@ -446,11 +449,14 @@ public final class RobotMotionPayloadV1 {
             throw new IllegalArgumentException("Reserved SAMPLE_FLAGS bits are nonzero");
         }
 
+        int expectedCount = expectedValueCount(sensorId);
+        boolean knownSensor = expectedCount != 0;
         boolean knownUncalibrated = sensorId == SENSOR_ACCELEROMETER_UNCALIBRATED
                 || sensorId == SENSOR_GYROSCOPE_UNCALIBRATED
                 || sensorId == SENSOR_MAGNETIC_FIELD_UNCALIBRATED;
         boolean biasPresent = (sampleFlags & SAMPLE_FLAG_BIAS_COMPONENTS_PRESENT) != 0;
-        if (knownUncalibrated != biasPresent) {
+        // Unknown IDs are retained for forward compatibility; do not infer their bias layout.
+        if (knownSensor && knownUncalibrated != biasPresent) {
             throw new IllegalArgumentException("BIAS_COMPONENTS_PRESENT mismatch");
         }
         boolean nonFiniteFlag = (sampleFlags & SAMPLE_FLAG_NONFINITE_VALUE_PRESENT) != 0;
@@ -458,13 +464,11 @@ public final class RobotMotionPayloadV1 {
             throw new IllegalArgumentException("NONFINITE_VALUE_PRESENT mismatch");
         }
 
-        int expectedCount = expectedValueCount(sensorId);
         if (expectedCount > 0 && valueCount != expectedCount) {
-            if (!((sensorId == SENSOR_GAME_ROTATION_VECTOR
-                    || sensorId == SENSOR_ROTATION_VECTOR)
-                    && valueCount >= 3 && valueCount <= 5)) {
-                throw new IllegalArgumentException("VALUE_COUNT does not match SENSOR_ID");
-            }
+            throw new IllegalArgumentException("VALUE_COUNT does not match SENSOR_ID");
+        }
+        if (expectedCount == -1 && (valueCount < 3 || valueCount > 5)) {
+            throw new IllegalArgumentException("Rotation-vector VALUE_COUNT must be in range 3..5");
         }
     }
 
