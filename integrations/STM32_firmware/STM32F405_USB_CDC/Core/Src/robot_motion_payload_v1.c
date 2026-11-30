@@ -211,7 +211,6 @@ RobotMotionStatus RobotMotion_DecodeImuBatch(const uint8_t *data,
         {
             uint32_t bits = read_u32_le(data + offset + ROBOT_MOTION_RECORD_HEADER_SIZE +
                                         (4U * j));
-            record->value_bits[j] = bits;
             (void)memcpy(&record->values[j], &bits, sizeof(bits));
             if (bits_are_nonfinite(bits) != 0U)
                 record->has_nonfinite_value = 1U;

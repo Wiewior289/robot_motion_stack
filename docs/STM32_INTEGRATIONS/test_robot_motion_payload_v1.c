@@ -23,6 +23,13 @@ static const uint8_t motion_result_golden[52] = {
     0x00,0x00,0x01,0x00
 };
 
+static uint32_t float_to_bits(float value)
+{
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return bits;
+}
+
 static void put_u16(uint8_t *p, uint16_t v)
 {
     p[0] = (uint8_t)v;
@@ -55,8 +62,8 @@ static void test_golden_imu_batch(void)
     assert(batch.records[0].sensor_id == ROBOT_MOTION_SENSOR_ACCELEROMETER_UNCALIBRATED);
     assert(batch.records[0].sample_sequence == 0x11223344UL);
     assert(batch.records[0].value_count == 6U);
-    assert(batch.records[0].value_bits[0] == 0x3F800000UL);
-    assert(batch.records[0].value_bits[1] == 0xC0000000UL);
+    assert(float_to_bits(batch.records[0].values[0]) == 0x3F800000UL);
+    assert(float_to_bits(batch.records[0].values[1]) == 0xC0000000UL);
     assert(batch.records[0].values[0] == 1.0f);
     assert(batch.records[0].values[1] == -2.0f);
     assert(batch.records[0].values[2] == 0.5f);
@@ -202,7 +209,7 @@ static void test_unknown_sensor_and_nonfinite(void)
     b[67U] = 0x7FU; /* First float becomes +infinity: 00 00 80 7F. */
     assert(RobotMotion_DecodeImuBatch(b, sizeof(b), &batch) == ROBOT_MOTION_STATUS_OK);
     assert(batch.records[0].has_nonfinite_value == 1U);
-    assert(batch.records[0].value_bits[0] == 0x7F800000UL);
+    assert(float_to_bits(batch.records[0].values[0]) == 0x7F800000UL);
 }
 
 static void test_unknown_sensor_with_generic_record_shape(void)

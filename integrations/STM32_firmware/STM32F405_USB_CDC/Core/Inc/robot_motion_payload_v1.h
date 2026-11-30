@@ -67,8 +67,7 @@ typedef struct
     uint8_t value_count;
     uint8_t sample_flags;
     uint8_t has_nonfinite_value;
-    /* Exact IEEE-754 payload bits are retained alongside decoded float values. */
-    uint32_t value_bits[ROBOT_MOTION_MAX_VALUES];
+    /* memcpy preserves the exact IEEE-754 binary32 bit pattern in each float. */
     float values[ROBOT_MOTION_MAX_VALUES];
 } RobotMotionImuRecord;
 
