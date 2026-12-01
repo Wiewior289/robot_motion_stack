@@ -101,6 +101,8 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
     private final AtomicLong batchAttempted = new AtomicLong();
     private final AtomicLong czarRxMatched = new AtomicLong();
     private final AtomicLong motionResultDecoded = new AtomicLong();
+    private final AtomicLong configTransactions = new AtomicLong();
+    private final AtomicLong motionResultV2Decoded = new AtomicLong();
     private final AtomicLong imuRecordsSent = new AtomicLong();
     private final AtomicLong motionResultsReceived = new AtomicLong();
     private final AtomicLong czarTxFrames = new AtomicLong();
@@ -822,9 +824,9 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         refreshStatus();
     }
 
-    private TransactionOutcome executeCzar(byte[] appPayload) {
+    private RawTransaction executeCzarRaw(byte[] appPayload) {
         if (!transactionRunning.compareAndSet(false, true)) {
-            return TransactionOutcome.failure("Concurrent CZAR transaction rejected");
+            return RawTransaction.failure("Concurrent CZAR transaction rejected");
         }
         final int seq = sequence.getAndIncrement();
         final long androidTxNs = SystemClock.elapsedRealtimeNanos();
@@ -841,11 +843,11 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             UsbDeviceConnection current = connection;
             UsbEndpoint out = bulkOut;
             if (current == null || out == null) {
-                return TransactionOutcome.failure("USB not connected");
+                return RawTransaction.failure("USB not connected");
             }
             int sent = current.bulkTransfer(out, frame, frame.length, USB_TIMEOUT_MS);
             if (sent != frame.length) {
-                return TransactionOutcome.failure("USB TX incomplete " + sent + "/" + frame.length);
+                return RawTransaction.failure("USB TX incomplete " + sent + "/" + frame.length);
             }
             txCompleted = true;
             czarTxFrames.incrementAndGet();
@@ -859,10 +861,10 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                     if (remaining <= 0L) break;
                     pendingLock.wait(Math.max(1L, remaining / 1_000_000L));
                 }
-                if (pendingAborted) return TransactionOutcome.failure("USB closed while waiting", true);
+                if (pendingAborted) return RawTransaction.failure("USB closed while waiting", true);
                 if (pendingResponse == null) {
                     timeouts.incrementAndGet();
-                    return TransactionOutcome.failure("No matching CZAR response", true);
+                    return RawTransaction.failure("No matching CZAR response", true);
                 }
                 response = pendingResponse;
                 rxNs = pendingRxNs;
@@ -873,28 +875,18 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             long stm32Us = CzarProtocol.stm32ProcessingTimeUs(response);
             String transportError = CzarProtocol.validateResponse(response, sessionId, seq);
             if (transportError != null) {
-                return TransactionOutcome.failure(transportError, response, rttNs, stm32Us);
+                return RawTransaction.failure(transportError, response, rttNs, stm32Us);
             }
             if (response.status != CzarProtocol.STATUS_OK) {
-                return TransactionOutcome.failure(
-                        "STM32 STATUS=" + CzarProtocol.statusName(response.status)
-                                + " payloadLen=" + response.payloadLength(),
-                        response, rttNs, stm32Us);
+                return RawTransaction.failure("STM32 STATUS=" + CzarProtocol.statusName(response.status)
+                        + " payloadLen=" + response.payloadLength(), response, rttNs, stm32Us);
             }
-
-            MotionResult result = RobotMotionPayloadV1.decodeMotionResult(response.payload);
-            motionResultDecoded.incrementAndGet();
-            if (result.inReplyToMessageId != appMessageIdForPayload(appPayload)) {
-                return TransactionOutcome.failure(
-                        "MOTION_RESULT IN_REPLY_TO_MESSAGE_ID mismatch",
-                        response, rttNs, stm32Us);
-            }
-            return TransactionOutcome.success(response, result, rttNs, stm32Us);
+            return RawTransaction.success(response, rttNs, stm32Us);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return TransactionOutcome.failure("Interrupted while waiting for CZAR response", txCompleted);
+            return RawTransaction.failure("Interrupted while waiting for CZAR response", txCompleted);
         } catch (Exception e) {
-            return TransactionOutcome.failure("CZAR exception: " + e, txCompleted);
+            return RawTransaction.failure("CZAR exception: " + e, txCompleted);
         } finally {
             synchronized (pendingLock) {
                 pendingActive = false;
@@ -902,6 +894,70 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                 pendingLock.notifyAll();
             }
             transactionRunning.set(false);
+        }
+    }
+
+    private TransactionOutcome executeCzar(byte[] appPayload) {
+        RawTransaction raw = executeCzarRaw(appPayload);
+        if (!raw.ok || raw.response == null) {
+            return TransactionOutcome.failure(raw.error, raw.txCompleted);
+        }
+
+        int type = appPayload.length > 1 ? appPayload[1] & 0xFF : -1;
+        try {
+            if (type == RobotMotionPayloadV1.MESSAGE_IMU_BATCH) {
+                if (raw.response.payloadLength() < RobotMotionPayloadV1.MESSAGE_HEADER_SIZE) {
+                    return TransactionOutcome.failure("Short application response",
+                            raw.response, raw.rttNs, raw.stm32ProcessingUs);
+                }
+                int responseType = raw.response.payload[1] & 0xFF;
+                if (responseType == RobotMotionPayloadV1.MESSAGE_MOTION_RESULT) {
+                    MotionResult result = RobotMotionPayloadV1.decodeMotionResult(raw.response.payload);
+                    motionResultDecoded.incrementAndGet();
+                    if (result.inReplyToMessageId != appMessageIdForPayload(appPayload)) {
+                        return TransactionOutcome.failure("MOTION_RESULT IN_REPLY_TO_MESSAGE_ID mismatch",
+                                raw.response, raw.rttNs, raw.stm32ProcessingUs);
+                    }
+                    return TransactionOutcome.success(raw.response, result, raw.rttNs, raw.stm32ProcessingUs);
+                }
+                if (responseType == RobotMotionResultV2.MESSAGE_TYPE) {
+                    RobotMotionResultV2 result = RobotMotionResultV2.decode(raw.response.payload);
+                    motionResultV2Decoded.incrementAndGet();
+                    if (result.inReplyToMessageId != appMessageIdForPayload(appPayload)) {
+                        return TransactionOutcome.failure("MOTION_RESULT_V2 IN_REPLY_TO_MESSAGE_ID mismatch",
+                                raw.response, raw.rttNs, raw.stm32ProcessingUs);
+                    }
+                    return TransactionOutcome.successV2(raw.response, result, raw.rttNs, raw.stm32ProcessingUs);
+                }
+                return TransactionOutcome.failure("Unexpected application response type=0x"
+                        + Integer.toHexString(responseType), raw.response, raw.rttNs, raw.stm32ProcessingUs);
+            }
+            return TransactionOutcome.failure("Unexpected response for application command",
+                    raw.response, raw.rttNs, raw.stm32ProcessingUs);
+        } catch (Exception e) {
+            return TransactionOutcome.failure("Application decode: " + e,
+                    raw.response, raw.rttNs, raw.stm32ProcessingUs);
+        }
+    }
+
+    private TransactionOutcome executeConfigCommand(byte[] payload, int expectedCommand) {
+        RawTransaction raw = executeCzarRaw(payload);
+        if (!raw.ok || raw.response == null) {
+            return TransactionOutcome.failure(raw.error, raw.txCompleted);
+        }
+        try {
+            RobotMotionConfigV1.Response response =
+                    RobotMotionConfigV1.decodeResponse(raw.response.payload);
+            if (response.command != expectedCommand) {
+                return TransactionOutcome.failure("CONFIG command mismatch",
+                        raw.response, raw.rttNs, raw.stm32ProcessingUs);
+            }
+            configTransactions.incrementAndGet();
+            return TransactionOutcome.successConfig(raw.response, response,
+                    raw.rttNs, raw.stm32ProcessingUs);
+        } catch (Exception error) {
+            return TransactionOutcome.failure("CONFIG decode: " + error,
+                    raw.response, raw.rttNs, raw.stm32ProcessingUs);
         }
     }
 
@@ -1039,33 +1095,75 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         refreshStatus();
     }
 
+    private static final class RawTransaction {
+        final boolean ok;
+        final String error;
+        final CzarProtocol.Response response;
+        final long rttNs;
+        final long stm32ProcessingUs;
+        final boolean txCompleted;
+
+        private RawTransaction(boolean ok, String error, CzarProtocol.Response response,
+                               long rttNs, long stm32Us, boolean txCompleted) {
+            this.ok = ok; this.error = error; this.response = response;
+            this.rttNs = rttNs; this.stm32ProcessingUs = stm32Us;
+            this.txCompleted = txCompleted;
+        }
+        static RawTransaction success(CzarProtocol.Response r, long rtt, long stm32Us) {
+            return new RawTransaction(true, null, r, rtt, stm32Us, true);
+        }
+        static RawTransaction failure(String error) {
+            return new RawTransaction(false, error, null, 0L, 0L, false);
+        }
+        static RawTransaction failure(String error, boolean txCompleted) {
+            return new RawTransaction(false, error, null, 0L, 0L, txCompleted);
+        }
+        static RawTransaction failure(String error, CzarProtocol.Response r, long rtt, long stm32Us) {
+            return new RawTransaction(false, error, r, rtt, stm32Us, true);
+        }
+    }
+
     private static final class TransactionOutcome {
         final boolean ok;
         final String error;
         final CzarProtocol.Response response;
         final MotionResult result;
+        final RobotMotionResultV2 resultV2;
+        final RobotMotionConfigV1.Response configResponse;
         final long rttNs;
         final long stm32ProcessingUs;
         final boolean txCompleted;
 
         private TransactionOutcome(boolean ok, String error, CzarProtocol.Response response,
-                                   MotionResult result, long rttNs, long stm32ProcessingUs,
-                                   boolean txCompleted) {
-            this.ok = ok; this.error = error; this.response = response; this.result = result;
+                                   MotionResult result, RobotMotionResultV2 resultV2,
+                                   RobotMotionConfigV1.Response configResponse,
+                                   long rttNs, long stm32ProcessingUs, boolean txCompleted) {
+            this.ok = ok; this.error = error; this.response = response;
+            this.result = result; this.resultV2 = resultV2; this.configResponse = configResponse;
             this.rttNs = rttNs; this.stm32ProcessingUs = stm32ProcessingUs;
             this.txCompleted = txCompleted;
         }
-        static TransactionOutcome success(CzarProtocol.Response r, MotionResult result, long rttNs, long stm32Us) {
-            return new TransactionOutcome(true, null, r, result, rttNs, stm32Us, true);
+        static TransactionOutcome success(CzarProtocol.Response r, MotionResult result,
+                                          long rttNs, long stm32Us) {
+            return new TransactionOutcome(true, null, r, result, null, null, rttNs, stm32Us, true);
+        }
+        static TransactionOutcome successV2(CzarProtocol.Response r, RobotMotionResultV2 result,
+                                            long rttNs, long stm32Us) {
+            return new TransactionOutcome(true, null, r, null, result, null, rttNs, stm32Us, true);
+        }
+        static TransactionOutcome successConfig(CzarProtocol.Response r,
+                                                RobotMotionConfigV1.Response result,
+                                                long rttNs, long stm32Us) {
+            return new TransactionOutcome(true, null, r, null, null, result, rttNs, stm32Us, true);
         }
         static TransactionOutcome failure(String error) {
-            return new TransactionOutcome(false, error, null, null, 0L, 0L, false);
+            return new TransactionOutcome(false, error, null, null, null, null, 0L, 0L, false);
         }
         static TransactionOutcome failure(String error, boolean txCompleted) {
-            return new TransactionOutcome(false, error, null, null, 0L, 0L, txCompleted);
+            return new TransactionOutcome(false, error, null, null, null, null, 0L, 0L, txCompleted);
         }
         static TransactionOutcome failure(String error, CzarProtocol.Response r, long rttNs, long stm32Us) {
-            return new TransactionOutcome(false, error, r, null, rttNs, stm32Us, true);
+            return new TransactionOutcome(false, error, r, null, null, null, rttNs, stm32Us, true);
         }
     }
 
