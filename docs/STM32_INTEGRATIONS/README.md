@@ -1,14 +1,14 @@
 # CZAR V1 protocol module and STM32 integration
 
-The protocol module is transport-independent. The shared wire contract is mirrored
-in `docs/CZAR_V1.md` from Android's reference
-`stm32_usb_probe/CZAR_V1.md`.
+CZAR V1 is the transport contract in `protocol/CZAR_V1.md`. The application-level
+Robot Motion message contract is separate: `protocol/ROBOT_MOTION_PAYLOAD_V1.md`.
+They are independently versioned and must not be merged into one parser.
 
 ## Firmware integration
 
-- `Core/Inc/czar_protocol.h` and `Core/Src/czar_protocol.c` implement framing,
-  CRC-32/ISO-HDLC, payload validation, incremental stream parsing and response
-  serialization.
+- `Core/Inc/czar_protocol.h` and `Core/Src/czar_protocol.c` implement CZAR framing,
+  CRC-32/ISO-HDLC, incremental stream parsing and response serialization. PAYLOAD is
+  opaque to this layer; application validation belongs in a separate codec/dispatcher.
 - `USB_DEVICE/App/usbd_cdc_if.c` uses a 4096-byte RX ring. Because the ring keeps
   one slot empty to distinguish full from empty, usable capacity is 4095 bytes.
 - RX overflow latches a discontinuity. Once a byte is lost, subsequent incoming
@@ -30,12 +30,17 @@ in `docs/CZAR_V1.md` from Android's reference
   current clock tree (PCLK1=42 MHz, APB1 timer clock=84 MHz), PSC=83. Wraparound
   occurs every 2^32 microseconds (about 71.6 minutes).
 
-### Diagnostic response payload policy
+### Current diagnostic behavior versus transport capability
 
-The shared contract explicitly requires an empty payload for CRC_ERROR. The
-STM32 firmware also emits empty payloads for the other non-OK diagnostic statuses.
-This is a firmware policy, not an additional normative rule in
-`docs/CZAR_V1.md`. STATUS=OK always echoes the request payload byte-for-byte.
+The current STM32 bench handler still echoes a valid request payload for its USB
+diagnostic benchmark. That is an application policy, not a CZAR V1 requirement.
+The generic response builder accepts a caller-selected response payload that may
+differ in content and length from the request. This is required for MOTION_RESULT.
+
+The current firmware emits empty payloads for non-OK diagnostic statuses. The planned
+application adapter must map malformed application payloads to PAYLOAD_ERROR and
+unsupported application message types to UNSUPPORTED_TYPE. That dispatcher is not
+implemented in the current main.c yet.
 
 ## Host-side synthetic tests
 
@@ -43,8 +48,9 @@ The tests use the C standard library and the same protocol module:
 
 ```sh
 cc -std=c99 -Wall -Wextra -Werror \
-  -ICore/Inc \
-  Core/Src/czar_protocol.c tests/test_czar_protocol.c \
+  -Iintegrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc \
+  integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/czar_protocol.c \
+  docs/STM32_INTEGRATIONS/test_czar_protocol.c \
   -o /tmp/test_czar_protocol
 /tmp/test_czar_protocol
 ```
@@ -56,10 +62,10 @@ CZAR V1 protocol tests: PASS
 ```
 
 The suite covers byte-exact shared request/response vectors, CRC-32/ISO-HDLC,
-payload pattern, fragmented and concatenated frames, CRC errors, zero-length
-requests, unsupported type/version, MAGIC inside payload, malformed-length
-resynchronization, MAGIC split across chunks, discontinuity reset and response
-serialization.
+test-local diagnostic pattern generation, arbitrary opaque payloads, fragmented and
+concatenated frames, CRC errors, zero-length requests, unsupported type/version, MAGIC
+inside payload, malformed-length resynchronization, MAGIC split across chunks,
+discontinuity reset, and response serialization with a payload different from the request.
 
 ## Contract notes retained by the implementation
 
@@ -72,4 +78,75 @@ serialization.
 - A declared request length above 2048 is rejected without a response.
 - A CRC-invalid, structurally plausible candidate emits CRC_ERROR.
 - A CRC-valid unsupported version is silently discarded.
-- An OK response must echo the complete request payload.
+- The transport parser never validates application payload contents.
+- An OK response carries the application-selected response payload; echo is not required.
+- The current main.c handler remains an echo diagnostic until the application dispatcher
+  is integrated.
+
+## ROBOT MOTION payload V1 C codec (Step A)
+
+The transport-independent C application codec is in:
+
+- `integrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc/robot_motion_payload_v1.h`
+- `integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_payload_v1.c`
+
+Host-side tests are independent of CubeIDE and use only the C standard library:
+
+```sh
+cc -std=c99 -Wall -Wextra -Werror -pedantic \
+  -Iintegrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc \
+  integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_payload_v1.c \
+  docs/STM32_INTEGRATIONS/test_robot_motion_payload_v1.c \
+  -o /tmp/test_robot_motion_payload_v1
+/tmp/test_robot_motion_payload_v1
+```
+
+Expected output:
+
+```
+ROBOT MOTION payload V1 codec tests: PASS
+```
+
+The codec decodes IMU_BATCH, encodes IMU_BATCH byte-for-byte, decodes MOTION_RESULT,
+and encodes MOTION_RESULT. It has no HAL, USB CDC or CZAR dependency. The main-loop
+dispatcher, detector and LED pattern state machine remain a separate Step B.
+
+
+## Step B: STM32 bench dispatcher and LED integration
+
+The main-loop adapter now owns the CZAR/application boundary. The CZAR callback copies
+parser-owned payload bytes into `RobotMotionBench` before returning. Decode, detector,
+MOTION_RESULT serialization and LED scheduling run later in main context. The application
+codec remains transport-independent; only `robot_motion_bench.c` includes both CZAR and
+Robot Motion APIs.
+
+New firmware modules:
+
+- `Core/Inc/robot_motion_bench.h`, `Core/Src/robot_motion_bench.c`: bounded single-request
+  dispatcher, synthetic threshold detector, CZAR status mapping and response payload.
+- `Core/Inc/robot_motion_led.h`, `Core/Src/robot_motion_led.c`: non-blocking PC13 active-low
+  single/double pulse state machine for the WeAct Blackpill board.
+
+Bench detector starting parameters (not protocol fields): impact vector magnitude >= 25 m/s^2;
+impact re-arm <= 15 m/s^2; sustained positive/negative Z >= 14 m/s^2 for 60 ms; Z re-arm
+inside +/-10 m/s^2. These values are deliberately exposed in `robot_motion_bench.h` and must
+be tuned against measured Exynos traces. They are not validated safety thresholds.
+
+Detector timing is measured only around the detector function using the existing TIM2 1 MHz
+counter. Decode, LED scheduling, serialization and USB transfer are excluded. The response
+reports LED scheduling acceptance, not completion of the physical pulse pattern.
+
+Host integration test command:
+
+```sh
+cc -std=c99 -Wall -Wextra -Werror -pedantic \\
+  -Iintegrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc \\
+  integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_payload_v1.c \\
+  integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_bench.c \\
+  integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/czar_protocol.c \\
+  docs/STM32_INTEGRATIONS/test_robot_motion_bench.c \\
+  -o /tmp/test_robot_motion_bench
+/tmp/test_robot_motion_bench
+```
+
+Expected output: `ROBOT MOTION bench dispatcher tests: PASS`.

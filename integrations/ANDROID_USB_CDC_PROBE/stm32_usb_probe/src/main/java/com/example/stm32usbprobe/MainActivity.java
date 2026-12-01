@@ -490,7 +490,12 @@ public final class MainActivity extends Activity {
 
             long rttNs = androidRxNs - androidTxNs;
             String validation = CzarProtocol.validateResponse(
-                    response, sessionId, sequence, payload);
+                    response, sessionId, sequence);
+            if (validation == null) {
+                // This APK is the standalone synthetic echo benchmark. The check is
+                // deliberately outside the CZAR transport validator.
+                validation = CzarProtocol.validateEchoPayload(response, payload);
+            }
             long processingUs = CzarProtocol.stm32ProcessingTimeUs(response);
             return new TransactionResult(true, validation == null, response,
                     rttNs, processingUs, validation);

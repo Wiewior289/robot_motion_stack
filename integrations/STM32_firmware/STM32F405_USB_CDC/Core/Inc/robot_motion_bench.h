@@ -1,0 +1,73 @@
+#ifndef ROBOT_MOTION_BENCH_H
+#define ROBOT_MOTION_BENCH_H
+
+#include <stdint.h>
+#include "czar_protocol.h"
+#include "robot_motion_payload_v1.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/*
+ * Initial bench-only thresholds. These are engineering starting values, not
+ * protocol fields or calibrated collision/lift limits. Tune against recorded
+ * Exynos data before interpreting the detector as a physical classifier.
+ */
+#define ROBOT_MOTION_BENCH_IMPACT_MAGNITUDE_MPS2       25.0f
+#define ROBOT_MOTION_BENCH_IMPACT_REARM_MPS2           15.0f
+#define ROBOT_MOTION_BENCH_LIFT_Z_THRESHOLD_MPS2       14.0f
+#define ROBOT_MOTION_BENCH_LIFT_Z_REARM_MPS2           10.0f
+#define ROBOT_MOTION_BENCH_LIFT_PERSISTENCE_NS        60000000ULL
+
+typedef uint32_t (*RobotMotionBenchClockFn)(void *context);
+typedef uint8_t (*RobotMotionBenchLedFn)(void *context, uint8_t action);
+
+typedef struct
+{
+    CzarRequest request;
+    RobotMotionImuBatch decoded_batch; /* Static BSS storage, not a large main-stack object. */
+    uint8_t request_payload[CZAR_MAX_PAYLOAD_SIZE];
+    uint16_t request_payload_len;
+    uint32_t rx_timestamp_us;
+
+    uint8_t response_payload[ROBOT_MOTION_HEADER_SIZE +
+                             ROBOT_MOTION_MOTION_RESULT_BODY_SIZE];
+    uint16_t response_payload_len;
+
+    uint32_t next_message_id;
+    uint32_t next_event_id;
+    uint64_t lift_since_ns;
+    int8_t lift_direction;
+    uint8_t lift_latched;
+    uint8_t impact_latched;
+    uint8_t occupied;
+    uint8_t processed;
+
+    uint32_t accepted_requests;
+    uint32_t rejected_busy_requests;
+    uint32_t application_decode_errors;
+    uint32_t unsupported_application_types;
+    uint32_t detector_events;
+} RobotMotionBench;
+
+void RobotMotionBench_Init(RobotMotionBench *bench);
+uint8_t RobotMotionBench_Accept(RobotMotionBench *bench,
+                                const CzarRequest *request,
+                                uint32_t rx_timestamp_us);
+uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
+                                 RobotMotionBenchClockFn clock_fn,
+                                 RobotMotionBenchLedFn led_fn,
+                                 void *context);
+uint8_t RobotMotionBench_IsProcessed(const RobotMotionBench *bench);
+uint8_t RobotMotionBench_GetResponse(const RobotMotionBench *bench,
+                                     const CzarRequest **out_request,
+                                     const uint8_t **out_payload,
+                                     uint16_t *out_payload_len);
+void RobotMotionBench_Complete(RobotMotionBench *bench);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

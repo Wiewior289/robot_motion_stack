@@ -1,0 +1,298 @@
+#include "robot_motion_bench.h"
+
+#include <string.h>
+
+static uint8_t is_accelerometer(uint16_t sensor_id)
+{
+    return ((sensor_id == ROBOT_MOTION_SENSOR_ACCELEROMETER_UNCALIBRATED) ||
+            (sensor_id == ROBOT_MOTION_SENSOR_ACCELEROMETER)) ? 1U : 0U;
+}
+
+static uint8_t detect_batch(RobotMotionBench *bench,
+                            const RobotMotionImuBatch *batch,
+                            uint32_t duration_us,
+                            RobotMotionResult *result)
+{
+    uint16_t i;
+    uint8_t event_found = 0U;
+    const RobotMotionImuRecord *trigger = NULL;
+
+    (void)memset(result, 0, sizeof(*result));
+    result->in_reply_to_message_id = batch->message_id;
+    result->detector_id = ROBOT_MOTION_DETECTOR_BENCH_THRESHOLD_V1;
+    result->event_type = ROBOT_MOTION_EVENT_NONE;
+    result->analysis_duration_us = duration_us;
+    result->records_received = batch->record_count;
+
+    for (i = 0U; i < batch->record_count; i++)
+    {
+        const RobotMotionImuRecord *record = &batch->records[i];
+        float x;
+        float y;
+        float z;
+        float magnitude_squared;
+        int8_t direction = 0;
+
+        if ((is_accelerometer(record->sensor_id) == 0U) ||
+            (record->has_nonfinite_value != 0U) ||
+            (record->value_count < 3U))
+        {
+            result->records_rejected++;
+            continue;
+        }
+
+        x = record->values[0];
+        y = record->values[1];
+        z = record->values[2];
+        magnitude_squared = (x * x) + (y * y) + (z * z);
+        result->records_used++;
+
+        if ((magnitude_squared >=
+             (ROBOT_MOTION_BENCH_IMPACT_MAGNITUDE_MPS2 *
+              ROBOT_MOTION_BENCH_IMPACT_MAGNITUDE_MPS2)) &&
+            (bench->impact_latched == 0U) &&
+            (record->event_timestamp_ns != 0U))
+        {
+            result->event_type = ROBOT_MOTION_EVENT_IMPACT;
+            trigger = record;
+            event_found = 1U;
+        }
+
+        if (magnitude_squared <=
+            (ROBOT_MOTION_BENCH_IMPACT_REARM_MPS2 *
+             ROBOT_MOTION_BENCH_IMPACT_REARM_MPS2))
+        {
+            bench->impact_latched = 0U;
+        }
+        else if (event_found != 0U)
+        {
+            bench->impact_latched = 1U;
+        }
+
+        if (z >= ROBOT_MOTION_BENCH_LIFT_Z_THRESHOLD_MPS2)
+            direction = 1;
+        else if (z <= -ROBOT_MOTION_BENCH_LIFT_Z_THRESHOLD_MPS2)
+            direction = -1;
+
+        if (direction == 0)
+        {
+            if (z < ROBOT_MOTION_BENCH_LIFT_Z_REARM_MPS2 &&
+                z > -ROBOT_MOTION_BENCH_LIFT_Z_REARM_MPS2)
+            {
+                bench->lift_since_ns = 0U;
+                bench->lift_direction = 0;
+                bench->lift_latched = 0U;
+            }
+        }
+        else if (bench->lift_latched == 0U)
+        {
+            if ((bench->lift_direction != direction) ||
+                (bench->lift_since_ns == 0U))
+            {
+                bench->lift_direction = direction;
+                bench->lift_since_ns = record->event_timestamp_ns;
+            }
+            else if ((event_found == 0U) &&
+                     (record->event_timestamp_ns >= bench->lift_since_ns) &&
+                     ((record->event_timestamp_ns - bench->lift_since_ns) >=
+                      ROBOT_MOTION_BENCH_LIFT_PERSISTENCE_NS) &&
+                     (record->event_timestamp_ns != 0U))
+            {
+                result->event_type = ROBOT_MOTION_EVENT_LIFT_Z;
+                trigger = record;
+                event_found = 1U;
+                bench->lift_latched = 1U;
+            }
+        }
+    }
+
+    result->records_rejected = (uint16_t)(result->records_received -
+                                          result->records_used);
+    result->result_flags = ROBOT_MOTION_RESULT_FLAG_DECISION_VALID;
+
+    if (event_found != 0U)
+    {
+        if (trigger != NULL)
+        {
+            result->event_id = bench->next_event_id;
+            bench->next_event_id++;
+            if (bench->next_event_id == 0U)
+                bench->next_event_id = 1U;
+            result->trigger_sensor_id = trigger->sensor_id;
+            result->trigger_sample_sequence = trigger->sample_sequence;
+            result->trigger_event_timestamp_ns = trigger->event_timestamp_ns;
+            bench->detector_events++;
+        }
+        else
+        {
+            result->event_type = ROBOT_MOTION_EVENT_NONE;
+        }
+    }
+
+    return 1U;
+}
+
+void RobotMotionBench_Init(RobotMotionBench *bench)
+{
+    if (bench == NULL)
+        return;
+    (void)memset(bench, 0, sizeof(*bench));
+    bench->next_message_id = 1U;
+    bench->next_event_id = 1U;
+}
+
+uint8_t RobotMotionBench_Accept(RobotMotionBench *bench,
+                                const CzarRequest *request,
+                                uint32_t rx_timestamp_us)
+{
+    if ((bench == NULL) || (request == NULL))
+        return 0U;
+    if (bench->occupied != 0U)
+    {
+        bench->rejected_busy_requests++;
+        return 0U;
+    }
+    if ((request->payload_len > CZAR_MAX_PAYLOAD_SIZE) ||
+        ((request->status == CZAR_STATUS_OK) &&
+         ((request->payload == NULL) || (request->payload_len == 0U))))
+        return 0U;
+
+    bench->request = *request;
+    bench->request.payload = NULL;
+    bench->request_payload_len = 0U;
+    if ((request->status == CZAR_STATUS_OK) && (request->payload_len > 0U))
+    {
+        (void)memcpy(bench->request_payload, request->payload, request->payload_len);
+        bench->request.payload = bench->request_payload;
+        bench->request_payload_len = request->payload_len;
+    }
+    bench->rx_timestamp_us = rx_timestamp_us;
+    bench->response_payload_len = 0U;
+    bench->occupied = 1U;
+    bench->processed = 0U;
+    bench->accepted_requests++;
+    return 1U;
+}
+
+uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
+                                 RobotMotionBenchClockFn clock_fn,
+                                 RobotMotionBenchLedFn led_fn,
+                                 void *context)
+{
+    RobotMotionResult motion_result;
+    RobotMotionStatus decode_status;
+    uint32_t detector_start;
+    uint32_t detector_end;
+    uint32_t response_message_id;
+    size_t encoded_length = 0U;
+
+    if ((bench == NULL) || (bench->occupied == 0U) ||
+        (bench->processed != 0U) || (clock_fn == NULL))
+        return 0U;
+
+    if (bench->request.status != CZAR_STATUS_OK)
+    {
+        bench->response_payload_len = 0U;
+        bench->processed = 1U;
+        return 1U;
+    }
+
+    decode_status = RobotMotion_DecodeImuBatch(bench->request_payload,
+                                                bench->request_payload_len,
+                                                &bench->decoded_batch);
+    if (decode_status == ROBOT_MOTION_STATUS_UNSUPPORTED_TYPE)
+    {
+        bench->request.status = CZAR_STATUS_UNSUPPORTED_TYPE;
+        bench->unsupported_application_types++;
+        bench->response_payload_len = 0U;
+        bench->processed = 1U;
+        return 1U;
+    }
+    if (decode_status != ROBOT_MOTION_STATUS_OK)
+    {
+        bench->request.status = CZAR_STATUS_PAYLOAD_ERROR;
+        bench->application_decode_errors++;
+        bench->response_payload_len = 0U;
+        bench->processed = 1U;
+        return 1U;
+    }
+
+    detector_start = clock_fn(context);
+    (void)detect_batch(bench, &bench->decoded_batch, 0U, &motion_result);
+    detector_end = clock_fn(context);
+    motion_result.analysis_duration_us = detector_end - detector_start;
+
+    if (motion_result.event_type == ROBOT_MOTION_EVENT_IMPACT)
+    {
+        if ((led_fn != NULL) && (led_fn(context, ROBOT_MOTION_LED_SINGLE_PULSE) != 0U))
+        {
+            motion_result.led_action = ROBOT_MOTION_LED_SINGLE_PULSE;
+            motion_result.result_flags |= ROBOT_MOTION_RESULT_FLAG_LED_SCHEDULED;
+        }
+    }
+    else if (motion_result.event_type == ROBOT_MOTION_EVENT_LIFT_Z)
+    {
+        if ((led_fn != NULL) && (led_fn(context, ROBOT_MOTION_LED_DOUBLE_PULSE) != 0U))
+        {
+            motion_result.led_action = ROBOT_MOTION_LED_DOUBLE_PULSE;
+            motion_result.result_flags |= ROBOT_MOTION_RESULT_FLAG_LED_SCHEDULED;
+        }
+    }
+
+    response_message_id = bench->next_message_id++;
+    if (bench->next_message_id == 0U)
+        bench->next_message_id = 1U;
+
+    if (RobotMotion_EncodeMotionResult(response_message_id,
+                                       &motion_result,
+                                       bench->response_payload,
+                                       sizeof(bench->response_payload),
+                                       &encoded_length) != ROBOT_MOTION_STATUS_OK)
+    {
+        bench->request.status = CZAR_STATUS_PAYLOAD_ERROR;
+        bench->response_payload_len = 0U;
+        bench->application_decode_errors++;
+    }
+    else
+    {
+        bench->request.status = CZAR_STATUS_OK;
+        bench->response_payload_len = (uint16_t)encoded_length;
+    }
+
+    bench->processed = 1U;
+    return 1U;
+}
+
+uint8_t RobotMotionBench_IsProcessed(const RobotMotionBench *bench)
+{
+    return ((bench != NULL) && (bench->occupied != 0U) &&
+            (bench->processed != 0U)) ? 1U : 0U;
+}
+
+uint8_t RobotMotionBench_GetResponse(const RobotMotionBench *bench,
+                                     const CzarRequest **out_request,
+                                     const uint8_t **out_payload,
+                                     uint16_t *out_payload_len)
+{
+    if ((bench == NULL) || (bench->occupied == 0U) ||
+        (bench->processed == 0U) || (out_request == NULL) ||
+        (out_payload == NULL) || (out_payload_len == NULL))
+        return 0U;
+
+    *out_request = &bench->request;
+    *out_payload = (bench->response_payload_len > 0U) ?
+                   bench->response_payload : NULL;
+    *out_payload_len = bench->response_payload_len;
+    return 1U;
+}
+
+void RobotMotionBench_Complete(RobotMotionBench *bench)
+{
+    if (bench == NULL)
+        return;
+    bench->occupied = 0U;
+    bench->processed = 0U;
+    bench->request.payload = NULL;
+    bench->request_payload_len = 0U;
+    bench->response_payload_len = 0U;
+}

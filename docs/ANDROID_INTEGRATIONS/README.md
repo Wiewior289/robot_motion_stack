@@ -11,7 +11,9 @@ Generic Android USB Host diagnostic and CZAR V1 protocol benchmark for the STM32
 - Detects a CDC-ACM control interface (02/02) and a CDC Data interface (0A), or a vendor-specific interface with a bulk IN/OUT pair.
 - Claims interfaces and optionally asserts DTR/RTS.
 - Receives USB bulk-IN data on a dedicated reader thread and sends requests on a separate executor.
-- Implements CZAR V1 request encoding, incremental response decoding, CRC validation, session/sequence matching, payload echo validation and RTT measurement.
+- Implements CZAR V1 request encoding, incremental response decoding, CRC validation,
+  session/sequence matching and RTT measurement.
+- Separates generic response-envelope validation from the benchmark-only payload echo check.
 - Provides a stop-and-wait payload-size sweep for 1, 16, 32, 63, 64, 65, 128, 256, 512, 1024 and 2048-byte payloads.
 
 ## CZAR V1
@@ -20,7 +22,15 @@ The wire format is frozen. All multi-byte fields are little-endian. CRC is CRC-3
 
 See [CZAR_V1.md](CZAR_V1.md) for exact offsets, status values, timestamp semantics and the shared CRC reference vector.
 
-The benchmark uses one outstanding request at a time. A response is accepted only after its frame CRC, VERSION, TYPE, SESSION_ID, SEQUENCE and status/payload semantics have been checked. A timeout aborts the sweep rather than sending another request into an uncertain stream.
+The benchmark uses one outstanding request at a time. `validateResponse()` checks only
+the CZAR response envelope and request correlation. `validateEchoPayload()` is called
+separately by this benchmark to verify its synthetic pattern. A generic CZAR response
+payload may have different bytes and length from the request. A timeout aborts the sweep
+rather than sending another request into an uncertain stream.
+
+The separate application contract for IMU_BATCH and MOTION_RESULT is
+[ROBOT_MOTION_PAYLOAD_V1.md](../../protocol/ROBOT_MOTION_PAYLOAD_V1.md). The USB Probe
+remains a standalone diagnostic app and is not yet merged with Motion Probe.
 
 ## Build and test
 
@@ -47,4 +57,5 @@ The module uses the repository's JUnit 4.13.2 dependency and has no additional r
 
 USB transfer boundaries are not application-frame boundaries. The response decoder handles fragmented and concatenated byte streams and does not treat MAGIC inside a valid payload as a new frame.
 
-No robot commands, motor control, IMU protocol, watchdog or safety functions are implemented in this diagnostic app.
+No robot commands, motor control, watchdog or safety functions are implemented in this
+diagnostic app. Application message definitions do not make those functions implemented.

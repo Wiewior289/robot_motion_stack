@@ -13,6 +13,10 @@ Status: frozen. This file is the canonical repository-level contract. Android an
 - CRC: CRC-32/ISO-HDLC, reflected polynomial `0xEDB88320`, initial value `0xFFFFFFFF`, final XOR `0xFFFFFFFF`. Stored little-endian.
 - CRC coverage: VERSION through the last payload byte. Excludes MAGIC and the CRC field.
 
+PAYLOAD is an opaque byte string to the CZAR V1 transport layer. CZAR validates its
+length and CRC but does not inspect application fields or assign application meaning.
+The application contract carried inside PAYLOAD is versioned independently.
+
 ## Request layout
 
 | Offset | Size | Field |
@@ -47,6 +51,20 @@ Total request size: 28 + N bytes.
 
 Total response size: 29 + N bytes.
 
+## Status values
+
+| Value | Name | Meaning |
+|---:|---|---|
+| 0x00 | OK | Transport frame accepted; application result is defined by the payload contract |
+| 0x01 | LENGTH_ERROR | Invalid/empty request length |
+| 0x02 | PAYLOAD_ERROR | Application payload rejected by the application adapter |
+| 0x03 | UNSUPPORTED_TYPE | Unsupported outer frame type or application message type, as mapped by the adapter |
+| 0x04 | CRC_ERROR | Frame CRC mismatch |
+
+The status byte is part of the existing response header. It is not a replacement for
+application-level result fields. For example, a valid MOTION_RESULT with EVENT_TYPE=NONE
+is a successful analysis and uses STATUS=OK.
+
 ## Reference vectors
 
 CRC input ASCII `123456789` produces numeric CRC `0xCBF43926`, wire bytes `26 39 F4 CB`.
@@ -80,6 +98,12 @@ USB bulk transfer boundaries are arbitrary stream fragments, not CZAR frame boun
 
 The current diagnostic benchmark is stop-and-wait: one outstanding request. This is not a contract for concurrent full-duplex streaming.
 
-## IMU boundary
+## Application payload boundary
 
-CZAR V1 remains unchanged. No IMU payload is standardized here yet. A future IMU payload must be specified separately, with explicit units, scales, timestamps, validity flags, sequence/loss handling and golden vectors before firmware integration.
+CZAR V1 remains unchanged. The application message contract is defined separately in
+[ROBOT_MOTION_PAYLOAD_V1.md](ROBOT_MOTION_PAYLOAD_V1.md), with payload-only fixtures in
+[ROBOT_MOTION_PAYLOAD_V1_GOLDEN_VECTORS.md](ROBOT_MOTION_PAYLOAD_V1_GOLDEN_VECTORS.md).
+
+The current contract defines IMU_BATCH and MOTION_RESULT. It specifies sensor IDs, units,
+binary32 encoding, sample and message sequences, timestamps, validity flags, drop counters
+and response correlation. The application codec must remain independent of CZAR and USB.

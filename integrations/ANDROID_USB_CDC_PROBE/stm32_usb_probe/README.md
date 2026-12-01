@@ -11,7 +11,9 @@ Generic Android USB Host diagnostic and CZAR V1 protocol benchmark for the STM32
 - Detects a CDC-ACM control interface (02/02) and a CDC Data interface (0A), or a vendor-specific interface with a bulk IN/OUT pair.
 - Claims interfaces and optionally asserts DTR/RTS.
 - Receives USB bulk-IN data on a dedicated reader thread and sends requests on a separate executor.
-- Implements CZAR V1 request encoding, incremental response decoding, CRC validation, session/sequence matching, payload echo validation and RTT measurement.
+- Implements CZAR V1 request encoding, incremental response decoding, CRC validation,
+  session/sequence matching and RTT measurement.
+- Keeps diagnostic payload echo verification outside generic CZAR response validation.
 - Provides a stop-and-wait payload-size sweep for 1, 16, 32, 63, 64, 65, 128, 256, 512, 1024 and 2048-byte payloads.
 
 ## CZAR V1
@@ -20,7 +22,14 @@ The wire format is frozen. All multi-byte fields are little-endian. CRC is CRC-3
 
 See the canonical repository contract at [protocol/CZAR_V1.md](../../../protocol/CZAR_V1.md). The Android implementation remains in `src/main/java/com/example/stm32usbprobe/CzarProtocol.java`; its unit tests remain in `src/test/java/com/example/sondastm32usb/CzarProtocolTest.java`.
 
-The benchmark uses one outstanding request at a time. A response is accepted only after its frame CRC, VERSION, TYPE, SESSION_ID, SEQUENCE and status/payload semantics have been checked. A timeout aborts the sweep rather than sending another request into an uncertain stream.
+The benchmark uses one outstanding request at a time. Generic CZAR response validation
+checks frame CRC, VERSION, TYPE, SESSION_ID, SEQUENCE and known STATUS. The benchmark then
+separately checks that STATUS=OK carries the synthetic request payload as an exact echo.
+That echo requirement is not part of CZAR V1. A timeout aborts the sweep rather than
+sending another request into an uncertain stream.
+
+The application-level IMU_BATCH and MOTION_RESULT format is defined separately in
+[protocol/ROBOT_MOTION_PAYLOAD_V1.md](../../../protocol/ROBOT_MOTION_PAYLOAD_V1.md).
 
 ## Build and test
 

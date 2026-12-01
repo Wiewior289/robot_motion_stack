@@ -94,13 +94,11 @@ public final class CzarProtocol {
     }
 
     /**
-     * Validates the decoded response against one outstanding stop-and-wait request.
-     * A null return means structurally and semantically acceptable. A non-OK STATUS
-     * is a valid protocol diagnostic, not a successful payload echo.
+     * Validates only the CZAR V1 response envelope and request correlation.
+     * Application payload bytes and semantics are deliberately opaque here.
      */
     public static String validateResponse(
-            Response response, int expectedSessionId, int expectedSequence,
-            byte[] expectedPayload) {
+            Response response, int expectedSessionId, int expectedSequence) {
         if (response == null) return "Missing response";
         if (response.version != VERSION) return "Unsupported response VERSION=" + response.version;
         if (response.type != TYPE_RESPONSE) return "Unexpected response TYPE=" + response.type;
@@ -108,17 +106,27 @@ public final class CzarProtocol {
         if (response.sequence != expectedSequence) return "SEQUENCE mismatch";
         if (!isKnownStatus(response.status)) return "Unknown STATUS=" + response.status;
 
-        if (response.status == STATUS_CRC_ERROR && response.payload.length != 0) {
-            return "CRC_ERROR response must have PAYLOAD_LEN=0";
+        if ((response.status == STATUS_CRC_ERROR
+                || response.status == STATUS_LENGTH_ERROR)
+                && response.payload.length != 0) {
+            return statusName(response.status) + " response must have PAYLOAD_LEN=0";
         }
-        if (response.status == STATUS_OK) {
-            if (expectedPayload == null) return "Missing expected payload";
-            if (response.payload.length != expectedPayload.length) {
-                return "OK response PAYLOAD_LEN mismatch";
-            }
-            if (!Arrays.equals(response.payload, expectedPayload)) {
-                return "PAYLOAD echo mismatch";
-            }
+        return null;
+    }
+
+    /**
+     * Optional USB-benchmark policy: verifies byte-for-byte echo for the diagnostic
+     * pattern test. Do not call this for application messages such as MOTION_RESULT.
+     */
+    public static String validateEchoPayload(Response response, byte[] expectedPayload) {
+        if (response == null) return "Missing response";
+        if (response.status != STATUS_OK) return null;
+        if (expectedPayload == null) return "Missing expected echo payload";
+        if (response.payload.length != expectedPayload.length) {
+            return "Echo PAYLOAD_LEN mismatch";
+        }
+        if (!Arrays.equals(response.payload, expectedPayload)) {
+            return "PAYLOAD echo mismatch";
         }
         return null;
     }

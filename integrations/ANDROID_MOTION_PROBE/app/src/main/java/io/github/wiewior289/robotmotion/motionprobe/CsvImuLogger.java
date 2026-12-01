@@ -139,7 +139,10 @@ final class CsvImuLogger implements AutoCloseable {
     }
 
     private static String csv(String value) {
-        return """ + value.replace(""", """") + """;
+        if (value == null) {
+            return "\"\"";
+        }
+        return "\"" + value.replace("\"", "\"\"") + "\"";
     }
 
     @Override
