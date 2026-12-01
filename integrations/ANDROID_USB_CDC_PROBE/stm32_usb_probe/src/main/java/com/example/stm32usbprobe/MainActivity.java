@@ -349,6 +349,22 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         return bar;
     }
 
+    private void setTuningControlsEnabled(boolean enabled) {
+        for (SeekBar bar : axisThresholdBars) {
+            if (bar != null) bar.setEnabled(enabled);
+        }
+        if (impactThresholdBar != null) impactThresholdBar.setEnabled(enabled);
+        if (tiltThresholdBar != null) tiltThresholdBar.setEnabled(enabled);
+        if (baselineWindowBar != null) baselineWindowBar.setEnabled(enabled);
+        if (triggerSamplesBar != null) triggerSamplesBar.setEnabled(enabled);
+        if (rearmSamplesBar != null) rearmSamplesBar.setEnabled(enabled);
+        if (cooldownBar != null) cooldownBar.setEnabled(enabled);
+        if (defaultsConfigButton != null) defaultsConfigButton.setEnabled(enabled);
+        if (applyConfigButton != null) {
+            applyConfigButton.setEnabled(enabled && captureRunning.get() && adaptiveV2Active);
+        }
+    }
+
     private void updateAxisLabel(int axis, float threshold) {
         axisThresholdLabels[axis].setText(String.format(Locale.US,
                 "ACC %s residual threshold: %.1f m/s²",
@@ -664,7 +680,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         }
         stopButton.setEnabled(true);
         startButton.setEnabled(false);
-        applyConfigButton.setEnabled(false);
+        setTuningControlsEnabled(false);
         txExecutor.execute(() -> {
             if (initializeConfigSession()) {
                 batchWorker();
@@ -678,7 +694,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                 runOnUiThread(() -> {
                     startButton.setEnabled(connection != null && bulkOut != null);
                     stopButton.setEnabled(false);
-                    applyConfigButton.setEnabled(false);
+                    setTuningControlsEnabled(false);
                 });
                 refreshStatus();
             }
@@ -720,7 +736,9 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
 
         RobotMotionConfigV1.Config defaults = get.configResponse.config;
         activeConfigId = defaults.configId;
-        Config desired = selectedConfig;
+        selectedConfig = defaults;
+        runOnUiThread(() -> setControls(defaults));
+        Config desired = defaults;
         TransactionOutcome set = executeConfigCommand(
                 RobotMotionConfigV1.encodeSet(nextApplicationMessageId(), desired),
                 RobotMotionConfigV1.CMD_SET);
@@ -738,7 +756,10 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         configState = "V2 active / config_id=" + activeConfigId;
         selectedConfig = set.configResponse.config;
         updateConfigUi(configState + " (temporary RAM)");
-        runOnUiThread(() -> applyConfigButton.setEnabled(captureRunning.get()));
+        runOnUiThread(() -> {
+            setControls(set.configResponse.config);
+            setTuningControlsEnabled(true);
+        });
         SessionLogger current = logger;
         if (current != null) current.logText("CONFIG_SET_ACK;config_id="
                 + Integer.toUnsignedString(activeConfigId));
