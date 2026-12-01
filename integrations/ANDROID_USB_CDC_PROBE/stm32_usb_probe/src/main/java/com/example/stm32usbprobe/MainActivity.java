@@ -194,6 +194,199 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         setContentView(root);
     }
 
+
+    private void addTuningPanel(LinearLayout root) {
+        TextView heading = new TextView(this);
+        heading.setText("\nSTM32 DETECTOR TUNING / TEMPORARY RAM");
+        heading.setTextSize(17);
+        root.addView(heading);
+
+        configStatusView = new TextView(this);
+        configStatusView.setText("Config: DEFAULT selected locally; SET activates adaptive V2.");
+        configStatusView.setTextSize(12);
+        root.addView(configStatusView);
+
+        String[] axes = {"X", "Y", "Z"};
+        float[] defaults = selectedConfig.axisThresholdMps2;
+        for (int i = 0; i < 3; i++) {
+            final int axis = i;
+            axisThresholdLabels[i] = new TextView(this);
+            root.addView(axisThresholdLabels[i]);
+            axisThresholdBars[i] = addSeekBar(root, 1, 200,
+                    Math.round(defaults[i] * 10.0f),
+                    value -> {
+                        updateAxisLabel(axis, value / 10.0f);
+                        selectedConfig = readConfigFromControls();
+                    });
+            updateAxisLabel(i, defaults[i]);
+        }
+
+        impactThresholdLabel = new TextView(this);
+        root.addView(impactThresholdLabel);
+        impactThresholdBar = addSeekBar(root, 20, 400,
+                Math.round(selectedConfig.impactThresholdMps2 * 10.0f),
+                value -> {
+                    impactThresholdLabel.setText(String.format(Locale.US,
+                            "IMPACT threshold: %.1f m/s²", value / 10.0f));
+                    selectedConfig = readConfigFromControls();
+                });
+        impactThresholdLabel.setText(String.format(Locale.US, "IMPACT threshold: %.1f m/s²",
+                selectedConfig.impactThresholdMps2));
+
+        tiltThresholdLabel = new TextView(this);
+        root.addView(tiltThresholdLabel);
+        tiltThresholdBar = addSeekBar(root, 5, 90,
+                Math.round(selectedConfig.tiltThresholdDeg),
+                value -> {
+                    tiltThresholdLabel.setText("TILT angle: " + value + "°");
+                    selectedConfig = readConfigFromControls();
+                });
+        tiltThresholdLabel.setText("TILT angle: " + Math.round(selectedConfig.tiltThresholdDeg) + "°");
+
+        baselineWindowLabel = new TextView(this);
+        root.addView(baselineWindowLabel);
+        baselineWindowBar = addSeekBar(root, 3, 64,
+                selectedConfig.baselineWindowSamples,
+                value -> {
+                    baselineWindowLabel.setText("Baseline window: " + value + " samples");
+                    selectedConfig = readConfigFromControls();
+                });
+        baselineWindowLabel.setText("Baseline window: " + selectedConfig.baselineWindowSamples + " samples");
+
+        triggerSamplesLabel = new TextView(this);
+        root.addView(triggerSamplesLabel);
+        triggerSamplesBar = addSeekBar(root, 1, 20,
+                selectedConfig.triggerSamples,
+                value -> {
+                    triggerSamplesLabel.setText("Trigger confirmation: " + value + " samples");
+                    selectedConfig = readConfigFromControls();
+                });
+        triggerSamplesLabel.setText("Trigger confirmation: " + selectedConfig.triggerSamples + " samples");
+
+        rearmSamplesLabel = new TextView(this);
+        root.addView(rearmSamplesLabel);
+        rearmSamplesBar = addSeekBar(root, 1, 100,
+                selectedConfig.rearmSamples,
+                value -> {
+                    rearmSamplesLabel.setText("Rearm stability: " + value + " samples");
+                    selectedConfig = readConfigFromControls();
+                });
+        rearmSamplesLabel.setText("Rearm stability: " + selectedConfig.rearmSamples + " samples");
+
+        cooldownLabel = new TextView(this);
+        root.addView(cooldownLabel);
+        cooldownBar = addSeekBar(root, 0, 2000,
+                selectedConfig.cooldownMs,
+                value -> {
+                    cooldownLabel.setText("Cooldown: " + value + " ms");
+                    selectedConfig = readConfigFromControls();
+                });
+        cooldownLabel.setText("Cooldown: " + selectedConfig.cooldownMs + " ms");
+
+        applyConfigButton = new Button(this);
+        applyConfigButton.setText("APPLY CONFIG TO STM32");
+        applyConfigButton.setEnabled(false);
+        applyConfigButton.setOnClickListener(v -> applySelectedConfig());
+        root.addView(applyConfigButton);
+
+        defaultsConfigButton = new Button(this);
+        defaultsConfigButton.setText("LOAD DEFAULTS");
+        defaultsConfigButton.setOnClickListener(v -> setControls(Config.defaults()));
+        root.addView(defaultsConfigButton);
+    }
+
+    private interface SeekChange {
+        void onChanged(int value);
+    }
+
+    private SeekBar addSeekBar(LinearLayout root, int min, int max,
+                               int initial, SeekChange callback) {
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(max - min);
+        bar.setProgress(Math.max(0, Math.min(max - min, initial - min)));
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress,
+                                                    boolean fromUser) {
+                callback.onChanged(progress + min);
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
+            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
+        });
+        root.addView(bar);
+        return bar;
+    }
+
+    private void updateAxisLabel(int axis, float threshold) {
+        axisThresholdLabels[axis].setText(String.format(Locale.US,
+                "ACC %s residual threshold: %.1f m/s²",
+                new String[] {"X", "Y", "Z"}[axis], threshold));
+    }
+
+    private Config readConfigFromControls() {
+        float[] thresholds = new float[3];
+        float[] rearm = new float[3];
+        for (int i = 0; i < 3; i++) {
+            thresholds[i] = axisThresholdBars[i].getProgress() / 10.0f + 0.1f;
+            rearm[i] = thresholds[i] * 0.5f;
+        }
+        float impact = impactThresholdBar.getProgress() / 10.0f + 2.0f;
+        return new Config(selectedConfig.configId, thresholds, rearm,
+                impact, impact * 0.5f,
+                tiltThresholdBar.getProgress() + 5.0f,
+                baselineWindowBar.getProgress() + 3,
+                triggerSamplesBar.getProgress() + 1,
+                rearmSamplesBar.getProgress() + 1,
+                cooldownBar.getProgress());
+    }
+
+    private void setControls(Config config) {
+        for (int i = 0; i < 3; i++) {
+            axisThresholdBars[i].setProgress(Math.round(config.axisThresholdMps2[i] * 10.0f) - 1);
+            updateAxisLabel(i, config.axisThresholdMps2[i]);
+        }
+        impactThresholdBar.setProgress(Math.round(config.impactThresholdMps2 * 10.0f) - 20);
+        impactThresholdLabel.setText(String.format(Locale.US, "IMPACT threshold: %.1f m/s²",
+                config.impactThresholdMps2));
+        tiltThresholdBar.setProgress(Math.round(config.tiltThresholdDeg) - 5);
+        tiltThresholdLabel.setText("TILT angle: " + Math.round(config.tiltThresholdDeg) + "°");
+        baselineWindowBar.setProgress(config.baselineWindowSamples - 3);
+        baselineWindowLabel.setText("Baseline window: " + config.baselineWindowSamples + " samples");
+        triggerSamplesBar.setProgress(config.triggerSamples - 1);
+        triggerSamplesLabel.setText("Trigger confirmation: " + config.triggerSamples + " samples");
+        rearmSamplesBar.setProgress(config.rearmSamples - 1);
+        rearmSamplesLabel.setText("Rearm stability: " + config.rearmSamples + " samples");
+        cooldownBar.setProgress(config.cooldownMs);
+        cooldownLabel.setText("Cooldown: " + config.cooldownMs + " ms");
+        selectedConfig = config;
+    }
+
+    private void applySelectedConfig() {
+        if (!captureRunning.get()) {
+            configStatusView.setText("Start IMU capture before applying. Config remains local.");
+            return;
+        }
+        Config config = readConfigFromControls();
+        synchronized (configLock) {
+            pendingConfig = config;
+        }
+        configStatusView.setText("Config queued. Will apply between IMU batches.");
+        refreshStatus();
+    }
+
+    private Config takePendingConfig() {
+        synchronized (configLock) {
+            Config result = pendingConfig;
+            pendingConfig = null;
+            return result;
+        }
+    }
+
+    private void updateConfigUi(String text) {
+        runOnUiThread(() -> {
+            if (configStatusView != null) configStatusView.setText(text);
+        });
+    }
+
     private void registerPermissionReceiver() {
         IntentFilter filter = new IntentFilter(ACTION_USB_PERMISSION);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(permissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
