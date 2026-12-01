@@ -743,9 +743,6 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         logConfigResponse("SET", outcome);
         if (!outcome.ok || outcome.configResponse == null || !outcome.configResponse.isOk()) {
             configState = "CONFIG SET rejected: " + outcome.error;
-            synchronized (configLock) {
-                if (pendingConfig == null) pendingConfig = config;
-            }
             updateConfigUi(configState);
             SessionLogger current = logger;
             if (current != null) current.logText(configState);
@@ -1281,7 +1278,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                         + csv(outcome.error) + "\"");
                 return;
             }
-            if (outcome.result == null) {
+            if (outcome.result == null && outcome.resultV2 == null) {
                 write("STM32_STATUS,,,,,," + Integer.toUnsignedString(messageId) + ","
                         + Integer.toUnsignedString(czarSequence) + "," + outcome.response.status + ","
                         + outcome.response.payloadLength() + "," + outcome.rttNs + ","
