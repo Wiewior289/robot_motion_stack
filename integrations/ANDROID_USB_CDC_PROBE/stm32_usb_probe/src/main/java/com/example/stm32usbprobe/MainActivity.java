@@ -350,19 +350,18 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
     }
 
     private void setTuningControlsEnabled(boolean enabled) {
+        boolean active = enabled && captureRunning.get() && adaptiveV2Active;
         for (SeekBar bar : axisThresholdBars) {
-            if (bar != null) bar.setEnabled(enabled);
+            if (bar != null) bar.setEnabled(active);
         }
-        if (impactThresholdBar != null) impactThresholdBar.setEnabled(enabled);
-        if (tiltThresholdBar != null) tiltThresholdBar.setEnabled(enabled);
-        if (baselineWindowBar != null) baselineWindowBar.setEnabled(enabled);
-        if (triggerSamplesBar != null) triggerSamplesBar.setEnabled(enabled);
-        if (rearmSamplesBar != null) rearmSamplesBar.setEnabled(enabled);
-        if (cooldownBar != null) cooldownBar.setEnabled(enabled);
-        if (defaultsConfigButton != null) defaultsConfigButton.setEnabled(enabled);
-        if (applyConfigButton != null) {
-            applyConfigButton.setEnabled(enabled && captureRunning.get() && adaptiveV2Active);
-        }
+        if (impactThresholdBar != null) impactThresholdBar.setEnabled(active);
+        if (tiltThresholdBar != null) tiltThresholdBar.setEnabled(active);
+        if (baselineWindowBar != null) baselineWindowBar.setEnabled(active);
+        if (triggerSamplesBar != null) triggerSamplesBar.setEnabled(active);
+        if (rearmSamplesBar != null) rearmSamplesBar.setEnabled(active);
+        if (cooldownBar != null) cooldownBar.setEnabled(active);
+        if (defaultsConfigButton != null) defaultsConfigButton.setEnabled(active);
+        if (applyConfigButton != null) applyConfigButton.setEnabled(active);
     }
 
     private void updateAxisLabel(int axis, float threshold) {
@@ -886,7 +885,8 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             current.logBatchDiagnostics(queueSizeBefore, queueSizeAfter, records.size(),
                     oldestEventAgeMs, batchCollectEndNs - batchCollectStartNs,
                     batchSendStartNs, batchSendEndNs, batchAttempted.get(),
-                    czarTxFrames.get(), czarRxMatched.get(), motionResultDecoded.get(),
+                    czarTxFrames.get(), czarRxMatched.get(),
+                    motionResultDecoded.get() + motionResultV2Decoded.get(),
                     imuRecordsSent.get(), txQueueDrops.get());
         }
         if (outcome.result != null || outcome.resultV2 != null) {
@@ -1125,7 +1125,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                 + " | CZAR TX completed: " + czarTxFrames.get()
                 + " | RX matched: " + czarRxMatched.get()
                 + "\nMOTION_RESULT V1/V2: " + motionResultDecoded.get() + "/" + motionResultV2Decoded.get()
-                + " | Config ACK: " + configTransactions.get()
+                + " | Config responses: " + configTransactions.get()
                 + " | Adaptive V2: " + adaptiveV2Active + " config_id=" + activeConfigId
                 + " | IMU records sent: " + imuRecordsSent.get()
                 + " | CZAR RX frames: " + czarRxFrames.get()
