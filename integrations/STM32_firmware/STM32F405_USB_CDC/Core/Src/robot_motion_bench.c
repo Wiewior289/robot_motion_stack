@@ -335,6 +335,7 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
         motion_result_v2.detector_id = ROBOT_MOTION_DETECTOR_ADAPTIVE_V2;
         motion_result_v2.event_type = adaptive_result.event_type;
         motion_result_v2.axis_id = adaptive_result.axis_id;
+        motion_result_v2.config_id = bench->config.config_id;
         motion_result_v2.trigger_sensor_id = adaptive_result.trigger_sensor_id;
         motion_result_v2.trigger_sample_sequence = adaptive_result.trigger_sample_sequence;
         motion_result_v2.trigger_event_timestamp_ns = adaptive_result.trigger_event_timestamp_ns;
