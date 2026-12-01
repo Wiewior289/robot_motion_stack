@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include "czar_protocol.h"
 #include "robot_motion_payload_v1.h"
+#include "robot_motion_config_v1.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -31,8 +32,8 @@ typedef struct
     uint16_t request_payload_len;
     uint32_t rx_timestamp_us;
 
-    uint8_t response_payload[ROBOT_MOTION_HEADER_SIZE +
-                             ROBOT_MOTION_MOTION_RESULT_BODY_SIZE];
+    uint8_t response_payload[ROBOT_MOTION_CONFIG_WIRE_SIZE];
+    RobotMotionConfig config;
     uint16_t response_payload_len;
 
     uint32_t next_message_id;
@@ -49,6 +50,8 @@ typedef struct
     uint32_t application_decode_errors;
     uint32_t unsupported_application_types;
     uint32_t detector_events;
+    uint32_t config_updates;
+    uint32_t config_rejections;
 } RobotMotionBench;
 
 void RobotMotionBench_Init(RobotMotionBench *bench);
