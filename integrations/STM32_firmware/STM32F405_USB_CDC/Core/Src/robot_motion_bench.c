@@ -153,6 +153,23 @@ uint8_t RobotMotionBench_Accept(RobotMotionBench *bench,
         bench->rejected_busy_requests++;
         return 0U;
     }
+
+    /*
+     * A new CZAR session denotes a new USB application connection. Temporary
+     * tuning parameters must not leak into the next test session.
+     */
+    if ((bench->config_session_id != 0U) &&
+        (bench->config_session_id != request->session_id))
+    {
+        RobotMotionConfig_Defaults(&bench->config);
+        bench->config_updates = 0U;
+        bench->config_rejections = 0U;
+        bench->impact_latched = 0U;
+        bench->lift_latched = 0U;
+        bench->lift_since_ns = 0U;
+        bench->lift_direction = 0;
+    }
+    bench->config_session_id = request->session_id;
     if ((request->payload_len > CZAR_MAX_PAYLOAD_SIZE) ||
         ((request->status == CZAR_STATUS_OK) &&
          ((request->payload == NULL) || (request->payload_len == 0U))))
