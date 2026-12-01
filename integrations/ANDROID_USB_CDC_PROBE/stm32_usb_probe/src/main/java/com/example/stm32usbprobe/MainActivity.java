@@ -811,9 +811,11 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                     czarTxFrames.get(), czarRxMatched.get(), motionResultDecoded.get(),
                     imuRecordsSent.get(), txQueueDrops.get());
         }
-        if (outcome.result != null) {
+        if (outcome.result != null || outcome.resultV2 != null) {
             motionResultsReceived.incrementAndGet();
-            lastResult = describeResult(outcome.result);
+            lastResult = outcome.resultV2 != null
+                    ? outcome.resultV2.describe() + " | config_id=" + activeConfigId
+                    : describeResult(outcome.result);
             String resultText = lastResult;
             runOnUiThread(() -> eventView.setText(resultText));
         }
@@ -1044,7 +1046,8 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                 + "\nBatches attempted: " + batchAttempted.get()
                 + " | CZAR TX completed: " + czarTxFrames.get()
                 + " | RX matched: " + czarRxMatched.get()
-                + "\nMOTION_RESULT decoded: " + motionResultDecoded.get()
+                + "\nMOTION_RESULT V1/V2: " + motionResultDecoded.get() + "/" + motionResultV2Decoded.get()
+                + " | Config ACK: " + configTransactions.get()
                 + " | Adaptive V2: " + adaptiveV2Active + " config_id=" + activeConfigId
                 + " | IMU records sent: " + imuRecordsSent.get()
                 + " | CZAR RX frames: " + czarRxFrames.get()
@@ -1213,18 +1216,35 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                         + csv(outcome.error) + "\"");
                 return;
             }
-            MotionResult result = outcome.result;
-            write("MOTION_RESULT,,,,,," + Integer.toUnsignedString(messageId) + ","
-                    + Integer.toUnsignedString(czarSequence) + "," + CzarProtocol.STATUS_OK + ","
-                    + outcome.response.payloadLength() + "," + outcome.rttNs + ","
-                    + outcome.stm32ProcessingUs + "," + result.eventType + ","
-                    + Integer.toUnsignedString(result.eventId) + "," + result.triggerSensorId + ","
-                    + Integer.toUnsignedString(result.triggerSampleSequence) + ","
-                    + Long.toUnsignedString(result.triggerEventTimestampNs) + ","
-                    + Integer.toUnsignedString(result.analysisDurationUs) + ","
-                    + result.recordsReceived + "," + result.recordsUsed + ","
-                    + result.recordsRejected + "," + result.ledAction + ","
-                    + result.resultFlags + ",\"OK\"");
+            if (outcome.resultV2 != null) {
+                RobotMotionResultV2 result = outcome.resultV2;
+                String detail = "V2;axis_id=" + result.axisId + ";detector_id="
+                        + result.detectorId + ";config_id=" + activeConfigId;
+                write("MOTION_RESULT_V2,,,,,," + Integer.toUnsignedString(messageId) + ","
+                        + Integer.toUnsignedString(czarSequence) + "," + CzarProtocol.STATUS_OK + ","
+                        + outcome.response.payloadLength() + "," + outcome.rttNs + ","
+                        + outcome.stm32ProcessingUs + "," + result.eventType + ","
+                        + Integer.toUnsignedString(result.eventId) + "," + result.triggerSensorId + ","
+                        + Integer.toUnsignedString(result.triggerSampleSequence) + ","
+                        + Long.toUnsignedString(result.triggerEventTimestampNs) + ","
+                        + Integer.toUnsignedString(result.analysisDurationUs) + ","
+                        + result.recordsReceived + "," + result.recordsUsed + ","
+                        + result.recordsRejected + "," + result.ledAction + ","
+                        + result.resultFlags + ",\"" + csv(detail) + "\"");
+            } else {
+                MotionResult result = outcome.result;
+                write("MOTION_RESULT,,,,,," + Integer.toUnsignedString(messageId) + ","
+                        + Integer.toUnsignedString(czarSequence) + "," + CzarProtocol.STATUS_OK + ","
+                        + outcome.response.payloadLength() + "," + outcome.rttNs + ","
+                        + outcome.stm32ProcessingUs + "," + result.eventType + ","
+                        + Integer.toUnsignedString(result.eventId) + "," + result.triggerSensorId + ","
+                        + Integer.toUnsignedString(result.triggerSampleSequence) + ","
+                        + Long.toUnsignedString(result.triggerEventTimestampNs) + ","
+                        + Integer.toUnsignedString(result.analysisDurationUs) + ","
+                        + result.recordsReceived + "," + result.recordsUsed + ","
+                        + result.recordsRejected + "," + result.ledAction + ","
+                        + result.resultFlags + ",\"V1;config_id=" + activeConfigId + "\"");
+            }
         }
 
         synchronized void logText(String detail) {
