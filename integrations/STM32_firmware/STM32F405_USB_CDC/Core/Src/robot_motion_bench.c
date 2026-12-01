@@ -2,6 +2,27 @@
 
 #include <string.h>
 
+
+static uint8_t event_led_action(uint16_t event_type)
+{
+    switch (event_type)
+    {
+        case ROBOT_MOTION_EVENT_IMPACT:
+        case ROBOT_MOTION_EVENT_AXIS_X:
+        case ROBOT_MOTION_EVENT_TILT_X:
+            return ROBOT_MOTION_LED_SINGLE_PULSE;
+        case ROBOT_MOTION_EVENT_LIFT_Z:
+        case ROBOT_MOTION_EVENT_AXIS_Y:
+        case ROBOT_MOTION_EVENT_TILT_Y:
+            return ROBOT_MOTION_LED_DOUBLE_PULSE;
+        case ROBOT_MOTION_EVENT_AXIS_Z:
+        case ROBOT_MOTION_EVENT_TILT_Z:
+            return ROBOT_MOTION_LED_TRIPLE_PULSE;
+        default:
+            return ROBOT_MOTION_LED_NONE;
+    }
+}
+
 static uint8_t is_accelerometer(uint16_t sensor_id)
 {
     return ((sensor_id == ROBOT_MOTION_SENSOR_ACCELEROMETER_UNCALIBRATED) ||
@@ -140,6 +161,7 @@ void RobotMotionBench_Init(RobotMotionBench *bench)
     bench->next_message_id = 1U;
     bench->next_event_id = 1U;
     RobotMotionConfig_Defaults(&bench->config);
+    RobotMotionDetectorV2_Init(&bench->adaptive_detector);
 }
 
 uint8_t RobotMotionBench_Accept(RobotMotionBench *bench,
@@ -164,6 +186,8 @@ uint8_t RobotMotionBench_Accept(RobotMotionBench *bench,
         RobotMotionConfig_Defaults(&bench->config);
         bench->config_updates = 0U;
         bench->config_rejections = 0U;
+        bench->config_active = 0U;
+        RobotMotionDetectorV2_Reset(&bench->adaptive_detector);
         bench->impact_latched = 0U;
         bench->lift_latched = 0U;
         bench->lift_since_ns = 0U;
@@ -242,6 +266,8 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
                 if (command.config.config_id == 0U)
                     command.config.config_id = 1U;
                 bench->config = command.config;
+                bench->config_active = 1U;
+                RobotMotionDetectorV2_Reset(&bench->adaptive_detector);
                 bench->config_updates++;
             }
             else if (command.command != ROBOT_MOTION_CONFIG_CMD_GET)
@@ -298,23 +324,48 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
     }
 
     detector_start = clock_fn(context);
-    (void)detect_batch(bench, &bench->decoded_batch, 0U, &motion_result);
+    if (bench->config_active != 0U)
+    {
+        RobotMotionDetectorV2Result adaptive_result;
+        uint16_t i;
+
+        RobotMotionDetectorV2_ProcessBatch(&bench->adaptive_detector,
+                                           &bench->config,
+                                           &bench->decoded_batch,
+                                           &adaptive_result);
+        (void)memset(&motion_result, 0, sizeof(motion_result));
+        motion_result.in_reply_to_message_id = bench->decoded_batch.message_id;
+        motion_result.detector_id = ROBOT_MOTION_DETECTOR_BENCH_ADAPTIVE_V2;
+        motion_result.event_type = adaptive_result.event_type;
+        motion_result.trigger_sensor_id = adaptive_result.trigger_sensor_id;
+        motion_result.trigger_sample_sequence = adaptive_result.trigger_sample_sequence;
+        motion_result.trigger_event_timestamp_ns = adaptive_result.trigger_event_timestamp_ns;
+        motion_result.records_received = bench->decoded_batch.record_count;
+        motion_result.records_used = adaptive_result.records_used;
+        motion_result.records_rejected = adaptive_result.records_rejected;
+        motion_result.result_flags = ROBOT_MOTION_RESULT_FLAG_DECISION_VALID;
+        if (motion_result.event_type != ROBOT_MOTION_EVENT_NONE)
+        {
+            motion_result.event_id = bench->next_event_id++;
+            if (bench->next_event_id == 0U)
+                bench->next_event_id = 1U;
+            bench->detector_events++;
+        }
+        (void)i;
+    }
+    else
+    {
+        (void)detect_batch(bench, &bench->decoded_batch, 0U, &motion_result);
+    }
     detector_end = clock_fn(context);
     motion_result.analysis_duration_us = detector_end - detector_start;
 
-    if (motion_result.event_type == ROBOT_MOTION_EVENT_IMPACT)
     {
-        if ((led_fn != NULL) && (led_fn(context, ROBOT_MOTION_LED_SINGLE_PULSE) != 0U))
+        uint8_t led_action = event_led_action(motion_result.event_type);
+        if ((led_action != ROBOT_MOTION_LED_NONE) &&
+            (led_fn != NULL) && (led_fn(context, led_action) != 0U))
         {
-            motion_result.led_action = ROBOT_MOTION_LED_SINGLE_PULSE;
-            motion_result.result_flags |= ROBOT_MOTION_RESULT_FLAG_LED_SCHEDULED;
-        }
-    }
-    else if (motion_result.event_type == ROBOT_MOTION_EVENT_LIFT_Z)
-    {
-        if ((led_fn != NULL) && (led_fn(context, ROBOT_MOTION_LED_DOUBLE_PULSE) != 0U))
-        {
-            motion_result.led_action = ROBOT_MOTION_LED_DOUBLE_PULSE;
+            motion_result.led_action = led_action;
             motion_result.result_flags |= ROBOT_MOTION_RESULT_FLAG_LED_SCHEDULED;
         }
     }
