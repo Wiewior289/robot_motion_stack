@@ -10,7 +10,7 @@ extern "C" {
 #endif
 
 #define ROBOT_MOTION_TYPE_MOTION_RESULT_V2 0x32U
-#define ROBOT_MOTION_RESULT_V2_BODY_SIZE 40U
+#define ROBOT_MOTION_RESULT_V2_BODY_SIZE 44U
 #define ROBOT_MOTION_RESULT_V2_WIRE_SIZE (ROBOT_MOTION_HEADER_SIZE + ROBOT_MOTION_RESULT_V2_BODY_SIZE)
 #define ROBOT_MOTION_DETECTOR_ADAPTIVE_V2 0x0002U
 
@@ -45,6 +45,7 @@ typedef struct
     uint16_t records_rejected;
     uint8_t led_action;
     uint8_t axis_id;
+    uint32_t config_id;
 } RobotMotionResultV2;
 
 RobotMotionStatus RobotMotionV2_EncodeResult(uint32_t message_id,
