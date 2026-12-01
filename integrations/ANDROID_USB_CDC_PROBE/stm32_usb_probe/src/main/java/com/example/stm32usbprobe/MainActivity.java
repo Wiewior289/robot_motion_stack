@@ -662,6 +662,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         TransactionOutcome get = executeConfigCommand(
                 RobotMotionConfigV1.encodeGet(nextApplicationMessageId()),
                 RobotMotionConfigV1.CMD_GET);
+        logConfigResponse("GET", get);
         if (!get.ok || get.configResponse == null || !get.configResponse.isOk()) {
             configState = "GET failed: " + get.error;
             updateConfigUi("STM32 config GET failed: " + get.error);
@@ -675,6 +676,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         TransactionOutcome set = executeConfigCommand(
                 RobotMotionConfigV1.encodeSet(nextApplicationMessageId(), desired),
                 RobotMotionConfigV1.CMD_SET);
+        logConfigResponse("SET_INITIAL", set);
         if (!set.ok || set.configResponse == null || !set.configResponse.isOk()) {
             configState = "SET failed: " + set.error;
             updateConfigUi("STM32 DEFAULT loaded; SET failed: " + set.error);
@@ -697,6 +699,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         byte[] payload = RobotMotionConfigV1.encodeSet(
                 nextApplicationMessageId(), config);
         TransactionOutcome outcome = executeConfigCommand(payload, RobotMotionConfigV1.CMD_SET);
+        logConfigResponse("SET", outcome);
         if (!outcome.ok || outcome.configResponse == null || !outcome.configResponse.isOk()) {
             configState = "CONFIG SET rejected: " + outcome.error;
             updateConfigUi(configState);
@@ -1063,12 +1066,38 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             if (startButton != null) startButton.setEnabled(!captureRunning.get()
                     && connection != null && bulkOut != null);
             if (stopButton != null) stopButton.setEnabled(captureRunning.get());
+            if (applyConfigButton != null) applyConfigButton.setEnabled(captureRunning.get());
         });
     }
 
     private void appendLog(String line) {
         SessionLogger current = logger;
         if (current != null) current.logText(line);
+    }
+
+    private void logConfigResponse(String action, TransactionOutcome outcome) {
+        SessionLogger current = logger;
+        if (current == null) return;
+        if (outcome.configResponse == null) {
+            current.logText("CONFIG_" + action + "_ERROR;" + outcome.error);
+            return;
+        }
+        RobotMotionConfigV1.Response response = outcome.configResponse;
+        if (!response.isOk()) {
+            current.logText("CONFIG_" + action + "_REJECTED;status=" + response.status);
+            return;
+        }
+        Config config = response.config;
+        current.logText("CONFIG_" + action + "_ACK;config_id=" + config.configId
+                + ";axis=" + Arrays.toString(config.axisThresholdMps2)
+                + ";impact=" + config.impactThresholdMps2
+                + ";tilt=" + config.tiltThresholdDeg
+                + ";baseline_n=" + config.baselineWindowSamples
+                + ";trigger_n=" + config.triggerSamples
+                + ";rearm_n=" + config.rearmSamples
+                + ";cooldown_ms=" + config.cooldownMs
+                + ";rtt_ns=" + outcome.rttNs
+                + ";stm32_us=" + outcome.stm32ProcessingUs);
     }
 
     private void closeConnection() {
