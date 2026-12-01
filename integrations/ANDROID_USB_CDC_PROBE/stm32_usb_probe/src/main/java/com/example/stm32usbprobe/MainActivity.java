@@ -633,8 +633,18 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         startButton.setEnabled(false);
         applyConfigButton.setEnabled(true);
         txExecutor.execute(() -> {
-            initializeConfigSession();
-            batchWorker();
+            if (initializeConfigSession()) {
+                batchWorker();
+            } else {
+                captureRunning.set(false);
+                reader.stop();
+                runOnUiThread(() -> {
+                    startButton.setEnabled(connection != null && bulkOut != null);
+                    stopButton.setEnabled(false);
+                    applyConfigButton.setEnabled(false);
+                });
+                refreshStatus();
+            }
         });
         lastError = "None";
         refreshStatus();
@@ -658,7 +668,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         refreshStatus();
     }
 
-    private void initializeConfigSession() {
+    private boolean initializeConfigSession() {
         TransactionOutcome get = executeConfigCommand(
                 RobotMotionConfigV1.encodeGet(nextApplicationMessageId()),
                 RobotMotionConfigV1.CMD_GET);
@@ -666,12 +676,11 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         if (!get.ok || get.configResponse == null || !get.configResponse.isOk()) {
             configState = "GET failed: " + get.error;
             updateConfigUi("STM32 config GET failed: " + get.error);
-            return;
+            return false;
         }
 
         RobotMotionConfigV1.Config defaults = get.configResponse.config;
         activeConfigId = defaults.configId;
-        setControls(defaults);
         Config desired = selectedConfig;
         TransactionOutcome set = executeConfigCommand(
                 RobotMotionConfigV1.encodeSet(nextApplicationMessageId(), desired),
@@ -680,7 +689,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         if (!set.ok || set.configResponse == null || !set.configResponse.isOk()) {
             configState = "SET failed: " + set.error;
             updateConfigUi("STM32 DEFAULT loaded; SET failed: " + set.error);
-            return;
+            return false;
         }
 
         activeConfigId = set.configResponse.config.configId;
@@ -691,6 +700,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         SessionLogger current = logger;
         if (current != null) current.logText("CONFIG_SET_ACK;config_id="
                 + Integer.toUnsignedString(activeConfigId));
+        return true;
     }
 
     private boolean drainPendingConfig() {
@@ -702,6 +712,9 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         logConfigResponse("SET", outcome);
         if (!outcome.ok || outcome.configResponse == null || !outcome.configResponse.isOk()) {
             configState = "CONFIG SET rejected: " + outcome.error;
+            synchronized (configLock) {
+                if (pendingConfig == null) pendingConfig = config;
+            }
             updateConfigUi(configState);
             SessionLogger current = logger;
             if (current != null) current.logText(configState);
