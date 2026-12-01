@@ -620,6 +620,9 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
 
         sampleQueue.clear();
         txQueueDrops.set(0L);
+        synchronized (configLock) {
+            pendingConfig = null;
+        }
         captureRunning.set(true);
         sensorSamples.set(0L);
         batchAttempted.set(0L);
@@ -627,6 +630,8 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         czarTxFrames.set(0L);
         czarRxMatched.set(0L);
         motionResultDecoded.set(0L);
+        motionResultV2Decoded.set(0L);
+        configTransactions.set(0L);
         imuRecordsSent.set(0L);
         czarRxFrames.set(0L);
         unmatchedResponses.set(0L);
@@ -706,8 +711,10 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                 RobotMotionConfigV1.CMD_GET);
         logConfigResponse("GET", get);
         if (!get.ok || get.configResponse == null || !get.configResponse.isOk()) {
-            configState = "GET failed: " + get.error;
-            updateConfigUi("STM32 config GET failed: " + get.error);
+            String reason = get.configResponse != null
+                    ? "status=" + get.configResponse.status : get.error;
+            configState = "GET failed: " + reason;
+            updateConfigUi("STM32 config GET failed: " + reason);
             return false;
         }
 
@@ -719,8 +726,10 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                 RobotMotionConfigV1.CMD_SET);
         logConfigResponse("SET_INITIAL", set);
         if (!set.ok || set.configResponse == null || !set.configResponse.isOk()) {
-            configState = "SET failed: " + set.error;
-            updateConfigUi("STM32 DEFAULT loaded; SET failed: " + set.error);
+            String reason = set.configResponse != null
+                    ? "status=" + set.configResponse.status : set.error;
+            configState = "SET failed: " + reason;
+            updateConfigUi("STM32 DEFAULT loaded; SET failed: " + reason);
             return false;
         }
 
@@ -744,7 +753,9 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         TransactionOutcome outcome = executeConfigCommand(payload, RobotMotionConfigV1.CMD_SET);
         logConfigResponse("SET", outcome);
         if (!outcome.ok || outcome.configResponse == null || !outcome.configResponse.isOk()) {
-            configState = "CONFIG SET rejected: " + outcome.error;
+            String reason = outcome.configResponse != null
+                    ? "status=" + outcome.configResponse.status : outcome.error;
+            configState = "CONFIG SET rejected: " + reason;
             updateConfigUi(configState);
             SessionLogger current = logger;
             if (current != null) current.logText(configState);
