@@ -647,16 +647,26 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
     private void stopCapture() {
         if (!captureRunning.getAndSet(false)) return;
         reader.stop();
-        if (logger != null) {
-            logger.close();
-            appendLog("SESSION LOG: " + logger.getFile().getAbsolutePath());
+        txExecutor.execute(() -> {
+            try {
+                while (!sampleQueue.isEmpty() || transactionRunning.get()) {
+                    Thread.sleep(10L);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            SessionLogger current = logger;
             logger = null;
-        }
-        runOnUiThread(() -> {
-            startButton.setEnabled(connection != null && bulkOut != null);
-            stopButton.setEnabled(false);
+            if (current != null) {
+                current.close();
+                appendLog("SESSION LOG: " + current.getFile().getAbsolutePath());
+            }
+            runOnUiThread(() -> {
+                startButton.setEnabled(connection != null && bulkOut != null);
+                stopButton.setEnabled(false);
+            });
+            refreshStatus();
         });
-        refreshStatus();
     }
 
     private void refreshStatus() {
