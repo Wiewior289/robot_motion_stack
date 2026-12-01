@@ -8,8 +8,8 @@ binary32 floats are little-endian.
 
 | TYPE | Value | Direction |
 |---|---:|---|
-| CONFIG_COMMAND | 0x03 | Android -> STM32 |
-| CONFIG_RESPONSE | 0x04 | STM32 -> Android |
+| CONFIG_COMMAND | 0x30 | Android -> STM32 |
+| CONFIG_RESPONSE | 0x31 | STM32 -> Android |
 
 Both use the common 12-byte Robot Motion header. The body is exactly 50 bytes.
 
