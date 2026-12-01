@@ -38,12 +38,20 @@ extern "C" {
 #define ROBOT_MOTION_SENSOR_PRESSURE                   0x000BU
 
 #define ROBOT_MOTION_DETECTOR_BENCH_THRESHOLD_V1 0x0001U
+#define ROBOT_MOTION_DETECTOR_BENCH_ADAPTIVE_V2  0x0002U
 #define ROBOT_MOTION_EVENT_NONE                  0x0000U
 #define ROBOT_MOTION_EVENT_IMPACT                0x0001U
 #define ROBOT_MOTION_EVENT_LIFT_Z                0x0002U
+#define ROBOT_MOTION_EVENT_AXIS_X                 0x0003U
+#define ROBOT_MOTION_EVENT_AXIS_Y                 0x0004U
+#define ROBOT_MOTION_EVENT_AXIS_Z                 0x0005U
+#define ROBOT_MOTION_EVENT_TILT_X                 0x0006U
+#define ROBOT_MOTION_EVENT_TILT_Y                 0x0007U
+#define ROBOT_MOTION_EVENT_TILT_Z                 0x0008U
 #define ROBOT_MOTION_LED_NONE                    0x00U
 #define ROBOT_MOTION_LED_SINGLE_PULSE            0x01U
 #define ROBOT_MOTION_LED_DOUBLE_PULSE            0x02U
+#define ROBOT_MOTION_LED_TRIPLE_PULSE            0x03U
 
 typedef enum
 {
