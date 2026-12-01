@@ -56,6 +56,8 @@ uint8_t RobotMotionLed_Schedule(uint8_t action, uint32_t now_us)
         count = 1U;
     else if (action == ROBOT_MOTION_LED_DOUBLE_PULSE)
         count = 2U;
+    else if (action == ROBOT_MOTION_LED_TRIPLE_PULSE)
+        count = 3U;
     else
         return 0U;
 
