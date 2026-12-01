@@ -348,40 +348,17 @@ RobotMotionStatus RobotMotion_EncodeImuBatch(const RobotMotionImuBatch *batch,
     return ROBOT_MOTION_STATUS_OK;
 }
 
-static uint8_t expected_led_action(uint16_t event_type)
-{
-    switch (event_type)
-    {
-        case ROBOT_MOTION_EVENT_IMPACT:
-        case ROBOT_MOTION_EVENT_AXIS_X:
-        case ROBOT_MOTION_EVENT_TILT_X:
-            return ROBOT_MOTION_LED_SINGLE_PULSE;
-        case ROBOT_MOTION_EVENT_LIFT_Z:
-        case ROBOT_MOTION_EVENT_AXIS_Y:
-        case ROBOT_MOTION_EVENT_TILT_Y:
-            return ROBOT_MOTION_LED_DOUBLE_PULSE;
-        case ROBOT_MOTION_EVENT_AXIS_Z:
-        case ROBOT_MOTION_EVENT_TILT_Z:
-            return ROBOT_MOTION_LED_TRIPLE_PULSE;
-        default:
-            return ROBOT_MOTION_LED_NONE;
-    }
-}
-
 static RobotMotionStatus validate_motion_result(const RobotMotionResult *r)
 {
-    uint8_t expected_led;
-
     if (r == NULL)
         return ROBOT_MOTION_STATUS_BAD_ARGUMENT;
-    if ((r->detector_id != ROBOT_MOTION_DETECTOR_BENCH_THRESHOLD_V1) &&
-        (r->detector_id != ROBOT_MOTION_DETECTOR_BENCH_ADAPTIVE_V2))
+    if (r->detector_id != ROBOT_MOTION_DETECTOR_BENCH_THRESHOLD_V1)
         return ROBOT_MOTION_STATUS_BAD_RESULT;
-    if (r->event_type > ROBOT_MOTION_EVENT_TILT_Z)
+    if (r->event_type > ROBOT_MOTION_EVENT_LIFT_Z)
         return ROBOT_MOTION_STATUS_BAD_RESULT;
     if ((r->result_flags & (uint16_t)~RESULT_FLAG_MASK) != 0U)
         return ROBOT_MOTION_STATUS_BAD_RESULT;
-    if (r->led_action > ROBOT_MOTION_LED_TRIPLE_PULSE)
+    if (r->led_action > ROBOT_MOTION_LED_DOUBLE_PULSE)
         return ROBOT_MOTION_STATUS_BAD_RESULT;
     if ((uint32_t)r->records_used + (uint32_t)r->records_rejected !=
         (uint32_t)r->records_received)
@@ -404,9 +381,11 @@ static RobotMotionStatus validate_motion_result(const RobotMotionResult *r)
 
     if ((r->result_flags & ROBOT_MOTION_RESULT_FLAG_LED_SCHEDULED) != 0U)
     {
-        expected_led = expected_led_action(r->event_type);
-        if ((expected_led == ROBOT_MOTION_LED_NONE) ||
-            (r->led_action != expected_led))
+        if (((r->event_type == ROBOT_MOTION_EVENT_IMPACT) &&
+             (r->led_action != ROBOT_MOTION_LED_SINGLE_PULSE)) ||
+            ((r->event_type == ROBOT_MOTION_EVENT_LIFT_Z) &&
+             (r->led_action != ROBOT_MOTION_LED_DOUBLE_PULSE)) ||
+            (r->event_type == ROBOT_MOTION_EVENT_NONE))
             return ROBOT_MOTION_STATUS_BAD_RESULT;
     }
     else if (r->led_action != ROBOT_MOTION_LED_NONE)
