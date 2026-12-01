@@ -521,10 +521,10 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         if (!transactionRunning.compareAndSet(false, true)) {
             return TransactionOutcome.failure("Concurrent CZAR transaction rejected");
         }
+        final int seq = sequence.getAndIncrement();
+        final long androidTxNs = SystemClock.elapsedRealtimeNanos();
+        final byte[] frame = CzarProtocol.encodeRequest(sessionId, seq, androidTxNs, appPayload);
         try {
-            int seq = sequence.getAndIncrement();
-            long androidTxNs = SystemClock.elapsedRealtimeNanos();
-            byte[] frame = CzarProtocol.encodeRequest(sessionId, seq, androidTxNs, appPayload);
             synchronized (pendingLock) {
                 pendingActive = true;
                 pendingAborted = false;
@@ -534,9 +534,13 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             }
             UsbDeviceConnection current = connection;
             UsbEndpoint out = bulkOut;
-            if (current == null || out == null) return TransactionOutcome.failure("USB not connected");
+            if (current == null || out == null) {
+                return TransactionOutcome.failure("USB not connected");
+            }
             int sent = current.bulkTransfer(out, frame, frame.length, USB_TIMEOUT_MS);
-            if (sent != frame.length) return TransactionOutcome.failure("USB TX incomplete " + sent + "/" + frame.length);
+            if (sent != frame.length) {
+                return TransactionOutcome.failure("USB TX incomplete " + sent + "/" + frame.length);
+            }
             czarTxFrames.incrementAndGet();
 
             CzarProtocol.Response response;
@@ -556,19 +560,28 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                 response = pendingResponse;
                 rxNs = pendingRxNs;
             }
+
             String transportError = CzarProtocol.validateResponse(response, sessionId, seq);
             if (transportError != null) return TransactionOutcome.failure(transportError);
             long rttNs = rxNs - androidTxNs;
             long stm32Us = CzarProtocol.stm32ProcessingTimeUs(response);
             if (response.status != CzarProtocol.STATUS_OK) {
-                return TransactionOutcome.failure("STM32 STATUS=" + CzarProtocol.statusName(response.status)
-                        + " payloadLen=" + response.payloadLength(), response, rttNs, stm32Us);
+                return TransactionOutcome.failure(
+                        "STM32 STATUS=" + CzarProtocol.statusName(response.status)
+                                + " payloadLen=" + response.payloadLength(),
+                        response, rttNs, stm32Us);
             }
+
             MotionResult result = RobotMotionPayloadV1.decodeMotionResult(response.payload);
             if (result.inReplyToMessageId != appMessageIdForPayload(appPayload)) {
-                return TransactionOutcome.failure("MOTION_RESULT IN_REPLY_TO_MESSAGE_ID mismatch", response, rttNs, stm32Us);
+                return TransactionOutcome.failure(
+                        "MOTION_RESULT IN_REPLY_TO_MESSAGE_ID mismatch",
+                        response, rttNs, stm32Us);
             }
             return TransactionOutcome.success(response, result, rttNs, stm32Us);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return TransactionOutcome.failure("Interrupted while waiting for CZAR response");
         } catch (Exception e) {
             return TransactionOutcome.failure("CZAR exception: " + e);
         } finally {
