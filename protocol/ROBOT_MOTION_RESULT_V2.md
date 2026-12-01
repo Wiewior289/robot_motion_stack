@@ -10,7 +10,7 @@ MOTION_RESULT (type 0x02).
 |---|---:|---|
 | MOTION_RESULT_V2 | 0x32 | STM32 -> Android |
 
-The common 12-byte application header is unchanged. The body is exactly 40 bytes.
+The common 12-byte application header is unchanged. The body is exactly 44 bytes.
 All integers are little-endian. The final body byte is AXIS_ID; unlike V1, it is
 not reserved in this new message type.
 
@@ -32,6 +32,7 @@ not reserved in this new message type.
 | 36 | 2 | u16 | RECORDS_REJECTED |
 | 38 | 1 | u8 | LED_ACTION |
 | 39 | 1 | u8 | AXIS_ID |
+| 40 | 4 | u32 | CONFIG_ID | Active STM32 detector configuration used for this decision |
 
 ## Detector and event IDs
 
@@ -70,3 +71,5 @@ RECORDS_USED + RECORDS_REJECTED.
 MOTION_RESULT_V2 is emitted only after a valid temporary CONFIG_SET activates
 BENCH_ADAPTIVE_V2. Before that, the STM32 continues to emit the frozen
 MOTION_RESULT V1 message (type 0x02) from BENCH_THRESHOLD_V1.
+
+`CONFIG_ID` is nonzero for both NONE and event results, so every batch result identifies the configuration used by STM32.
