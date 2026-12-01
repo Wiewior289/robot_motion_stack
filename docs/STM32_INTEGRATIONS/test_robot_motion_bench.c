@@ -113,6 +113,8 @@ static void test_none_when_led_busy_and_lift_persistence(void)
         else
         {
             assert(result.event_type==ROBOT_MOTION_EVENT_LIFT_Z);
+            assert(result.trigger_event_timestamp_ns==1060000000ULL);
+            assert(result.trigger_sample_sequence==0x11223344UL);
             assert(result.led_action==ROBOT_MOTION_LED_NONE);
             assert((result.result_flags & ROBOT_MOTION_RESULT_FLAG_LED_SCHEDULED)==0U);
         }

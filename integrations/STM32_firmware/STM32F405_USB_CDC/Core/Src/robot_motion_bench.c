@@ -15,6 +15,7 @@ static uint8_t detect_batch(RobotMotionBench *bench,
 {
     uint16_t i;
     uint8_t event_found = 0U;
+    const RobotMotionImuRecord *trigger = NULL;
 
     (void)memset(result, 0, sizeof(*result));
     result->in_reply_to_message_id = batch->message_id;
@@ -53,6 +54,7 @@ static uint8_t detect_batch(RobotMotionBench *bench,
             (record->event_timestamp_ns != 0U))
         {
             result->event_type = ROBOT_MOTION_EVENT_IMPACT;
+            trigger = record;
             event_found = 1U;
         }
 
@@ -97,6 +99,7 @@ static uint8_t detect_batch(RobotMotionBench *bench,
                      (record->event_timestamp_ns != 0U))
             {
                 result->event_type = ROBOT_MOTION_EVENT_LIFT_Z;
+                trigger = record;
                 event_found = 1U;
                 bench->lift_latched = 1U;
             }
@@ -109,35 +112,6 @@ static uint8_t detect_batch(RobotMotionBench *bench,
 
     if (event_found != 0U)
     {
-        const RobotMotionImuRecord *trigger = NULL;
-        for (i = 0U; i < batch->record_count; i++)
-        {
-            const RobotMotionImuRecord *record = &batch->records[i];
-            if (is_accelerometer(record->sensor_id) != 0U &&
-                record->has_nonfinite_value == 0U &&
-                record->event_timestamp_ns != 0U)
-            {
-                if (result->event_type == ROBOT_MOTION_EVENT_IMPACT)
-                {
-                    float x = record->values[0];
-                    float y = record->values[1];
-                    float z = record->values[2];
-                    float m2 = x*x + y*y + z*z;
-                    if (m2 >= ROBOT_MOTION_BENCH_IMPACT_MAGNITUDE_MPS2 *
-                              ROBOT_MOTION_BENCH_IMPACT_MAGNITUDE_MPS2)
-                    {
-                        trigger = record;
-                        break;
-                    }
-                }
-                else if (record->event_timestamp_ns >= bench->lift_since_ns)
-                {
-                    trigger = record;
-                    break;
-                }
-            }
-        }
-
         if (trigger != NULL)
         {
             result->event_id = bench->next_event_id;
@@ -211,6 +185,7 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
     uint32_t detector_start;
     uint32_t detector_end;
     uint32_t response_message_id;
+    size_t encoded_length = 0U;
 
     if ((bench == NULL) || (bench->occupied == 0U) ||
         (bench->processed != 0U) || (clock_fn == NULL))
@@ -273,8 +248,7 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
                                        &motion_result,
                                        bench->response_payload,
                                        sizeof(bench->response_payload),
-                                       (size_t *)&bench->response_payload_len) !=
-        ROBOT_MOTION_STATUS_OK)
+                                       &encoded_length) != ROBOT_MOTION_STATUS_OK)
     {
         bench->request.status = CZAR_STATUS_PAYLOAD_ERROR;
         bench->response_payload_len = 0U;
@@ -283,8 +257,7 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
     else
     {
         bench->request.status = CZAR_STATUS_OK;
-        bench->response_payload_len = (uint16_t)(ROBOT_MOTION_HEADER_SIZE +
-                                                 ROBOT_MOTION_MOTION_RESULT_BODY_SIZE);
+        bench->response_payload_len = (uint16_t)encoded_length;
     }
 
     bench->processed = 1U;
