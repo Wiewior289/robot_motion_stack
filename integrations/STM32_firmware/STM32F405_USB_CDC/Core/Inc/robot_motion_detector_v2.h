@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "robot_motion_config_v1.h"
+#include "robot_motion_result_v2.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -32,6 +33,7 @@ typedef struct
 typedef struct
 {
     uint16_t event_type;
+    uint8_t axis_id;
     uint16_t trigger_sensor_id;
     uint32_t trigger_sample_sequence;
     uint64_t trigger_event_timestamp_ns;
