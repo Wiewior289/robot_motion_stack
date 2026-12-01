@@ -64,7 +64,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
     private static final int FILTER_WINDOW = 8;
     private static final int IMU_QUEUE_CAPACITY = 512;
     private static final int BATCH_TARGET_RECORDS = 12;
-    private static final long BATCH_WINDOW_NS = 20_000_000L;
+    private static final long BATCH_WINDOW_NS = 25_000_000L;
     private static final int USB_TIMEOUT_MS = 2500;
     private static final int RX_TIMEOUT_MS = 1200;
 
@@ -98,7 +98,10 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
     private final AtomicInteger ioGeneration = new AtomicInteger(0);
     private final AtomicLong txQueueDrops = new AtomicLong();
     private final AtomicLong sensorSamples = new AtomicLong();
-    private final AtomicLong imuBatchesSent = new AtomicLong();
+    private final AtomicLong batchAttempted = new AtomicLong();
+    private final AtomicLong czarRxMatched = new AtomicLong();
+    private final AtomicLong motionResultDecoded = new AtomicLong();
+    private final AtomicLong imuRecordsSent = new AtomicLong();
     private final AtomicLong motionResultsReceived = new AtomicLong();
     private final AtomicLong czarTxFrames = new AtomicLong();
     private final AtomicLong czarRxFrames = new AtomicLong();
@@ -393,9 +396,12 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         txQueueDrops.set(0L);
         captureRunning.set(true);
         sensorSamples.set(0L);
-        imuBatchesSent.set(0L);
+        batchAttempted.set(0L);
         motionResultsReceived.set(0L);
         czarTxFrames.set(0L);
+        czarRxMatched.set(0L);
+        motionResultDecoded.set(0L);
+        imuRecordsSent.set(0L);
         czarRxFrames.set(0L);
         unmatchedResponses.set(0L);
         timeouts.set(0L);
@@ -451,20 +457,30 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
     private void batchWorker() {
         while (captureRunning.get() || !sampleQueue.isEmpty()) {
             try {
+                int queueSizeBefore = sampleQueue.size();
                 ImuSample first = sampleQueue.poll(100, TimeUnit.MILLISECONDS);
                 if (first == null) continue;
+
+                // Collection uses the local monotonic clock, never the sensor event timestamp.
+                // Sensor timestamps may be stale after a blocked USB transaction.
+                long batchCollectStartNs = SystemClock.elapsedRealtimeNanos();
+                long deadlineNs = batchCollectStartNs + BATCH_WINDOW_NS;
                 List<ImuSample> samples = new ArrayList<>();
                 samples.add(first);
-                long deadline = first.getEventTimestampNs() + BATCH_WINDOW_NS;
                 while (samples.size() < BATCH_TARGET_RECORDS) {
-                    long remaining = deadline - SystemClock.elapsedRealtimeNanos();
-                    if (remaining <= 0L) break;
-                    ImuSample next = sampleQueue.poll(Math.min(remaining / 1_000_000L + 1L, 10L),
-                            TimeUnit.MILLISECONDS);
+                    long remainingNs = deadlineNs - SystemClock.elapsedRealtimeNanos();
+                    if (remainingNs <= 0L) break;
+                    long waitMs = Math.max(1L, Math.min(
+                            (remainingNs + 999_999L) / 1_000_000L, 10L));
+                    ImuSample next = sampleQueue.poll(waitMs, TimeUnit.MILLISECONDS);
                     if (next != null) samples.add(next);
                 }
+
+                long batchCollectEndNs = SystemClock.elapsedRealtimeNanos();
+                int queueSizeAfter = sampleQueue.size();
                 samples.sort(Comparator.comparingLong(ImuSample::getEventTimestampNs));
-                sendImuBatch(samples);
+                sendImuBatch(samples, queueSizeBefore, queueSizeAfter,
+                        batchCollectStartNs, batchCollectEndNs);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 break;
@@ -475,7 +491,9 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         }
     }
 
-    private void sendImuBatch(List<ImuSample> samples) {
+    private void sendImuBatch(List<ImuSample> samples, int queueSizeBefore,
+                              int queueSizeAfter, long batchCollectStartNs,
+                              long batchCollectEndNs) {
         if (samples.isEmpty() || !captureRunning.get()) return;
         List<ImuRecord> records = new ArrayList<>(samples.size());
         for (ImuSample sample : samples) {
@@ -511,9 +529,22 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                 overwriteTotal, (int) txQueueDrops.get(), records);
         byte[] appPayload = RobotMotionPayloadV1.encodeImuBatch(batch);
         int czarSeq = sequence.get();
+        batchAttempted.incrementAndGet();
+        long batchSendStartNs = SystemClock.elapsedRealtimeNanos();
         TransactionOutcome outcome = executeCzar(appPayload);
+        if (outcome.txCompleted) imuRecordsSent.addAndGet(records.size());
+        long batchSendEndNs = SystemClock.elapsedRealtimeNanos();
         SessionLogger current = logger;
-        if (current != null) current.logTransaction(messageId, czarSeq, outcome);
+        if (current != null) {
+            current.logTransaction(messageId, czarSeq, outcome);
+            long oldestEventNs = records.get(0).eventTimestampNs;
+            long oldestEventAgeMs = Math.max(0L, batchSendStartNs - oldestEventNs) / 1_000_000L;
+            current.logBatchDiagnostics(queueSizeBefore, queueSizeAfter, records.size(),
+                    oldestEventAgeMs, batchCollectEndNs - batchCollectStartNs,
+                    batchSendStartNs, batchSendEndNs, batchAttempted.get(),
+                    czarTxFrames.get(), czarRxMatched.get(), motionResultDecoded.get(),
+                    imuRecordsSent.get(), txQueueDrops.get());
+        }
         if (outcome.result != null) {
             motionResultsReceived.incrementAndGet();
             lastResult = describeResult(outcome.result);
@@ -524,7 +555,6 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             lastError = outcome.error;
             appendLog("TRANSACTION ERROR: " + outcome.error);
         }
-        imuBatchesSent.incrementAndGet();
         refreshStatus();
     }
 
@@ -535,6 +565,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         final int seq = sequence.getAndIncrement();
         final long androidTxNs = SystemClock.elapsedRealtimeNanos();
         final byte[] frame = CzarProtocol.encodeRequest(sessionId, seq, androidTxNs, appPayload);
+        boolean txCompleted = false;
         try {
             synchronized (pendingLock) {
                 pendingActive = true;
@@ -552,6 +583,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             if (sent != frame.length) {
                 return TransactionOutcome.failure("USB TX incomplete " + sent + "/" + frame.length);
             }
+            txCompleted = true;
             czarTxFrames.incrementAndGet();
 
             CzarProtocol.Response response;
@@ -563,19 +595,22 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                     if (remaining <= 0L) break;
                     pendingLock.wait(Math.max(1L, remaining / 1_000_000L));
                 }
-                if (pendingAborted) return TransactionOutcome.failure("USB closed while waiting");
+                if (pendingAborted) return TransactionOutcome.failure("USB closed while waiting", true);
                 if (pendingResponse == null) {
                     timeouts.incrementAndGet();
-                    return TransactionOutcome.failure("No matching CZAR response");
+                    return TransactionOutcome.failure("No matching CZAR response", true);
                 }
                 response = pendingResponse;
                 rxNs = pendingRxNs;
+                czarRxMatched.incrementAndGet();
             }
 
-            String transportError = CzarProtocol.validateResponse(response, sessionId, seq);
-            if (transportError != null) return TransactionOutcome.failure(transportError);
             long rttNs = rxNs - androidTxNs;
             long stm32Us = CzarProtocol.stm32ProcessingTimeUs(response);
+            String transportError = CzarProtocol.validateResponse(response, sessionId, seq);
+            if (transportError != null) {
+                return TransactionOutcome.failure(transportError, response, rttNs, stm32Us);
+            }
             if (response.status != CzarProtocol.STATUS_OK) {
                 return TransactionOutcome.failure(
                         "STM32 STATUS=" + CzarProtocol.statusName(response.status)
@@ -584,6 +619,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             }
 
             MotionResult result = RobotMotionPayloadV1.decodeMotionResult(response.payload);
+            motionResultDecoded.incrementAndGet();
             if (result.inReplyToMessageId != appMessageIdForPayload(appPayload)) {
                 return TransactionOutcome.failure(
                         "MOTION_RESULT IN_REPLY_TO_MESSAGE_ID mismatch",
@@ -592,9 +628,9 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             return TransactionOutcome.success(response, result, rttNs, stm32Us);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return TransactionOutcome.failure("Interrupted while waiting for CZAR response");
+            return TransactionOutcome.failure("Interrupted while waiting for CZAR response", txCompleted);
         } catch (Exception e) {
-            return TransactionOutcome.failure("CZAR exception: " + e);
+            return TransactionOutcome.failure("CZAR exception: " + e, txCompleted);
         } finally {
             synchronized (pendingLock) {
                 pendingActive = false;
@@ -684,8 +720,12 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         String text = "USB: " + lastTransport
                 + "\nIMU: " + (captureRunning.get() ? "CAPTURING" : "STOPPED")
                 + "\nSession: " + String.format(Locale.US, "%08X", sessionId)
-                + "\nBatches TX: " + imuBatchesSent.get()
-                + " | CZAR TX/RX: " + czarTxFrames.get() + "/" + czarRxFrames.get()
+                + "\nBatches attempted: " + batchAttempted.get()
+                + " | CZAR TX completed: " + czarTxFrames.get()
+                + " | RX matched: " + czarRxMatched.get()
+                + "\nMOTION_RESULT decoded: " + motionResultDecoded.get()
+                + " | IMU records sent: " + imuRecordsSent.get()
+                + " | CZAR RX frames: " + czarRxFrames.get()
                 + "\nSamples: " + sensorSamples.get()
                 + " | Queue drops: " + txQueueDrops.get()
                 + " | Results: " + motionResultsReceived.get()
@@ -740,18 +780,26 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         final MotionResult result;
         final long rttNs;
         final long stm32ProcessingUs;
+        final boolean txCompleted;
 
         private TransactionOutcome(boolean ok, String error, CzarProtocol.Response response,
-                                   MotionResult result, long rttNs, long stm32ProcessingUs) {
+                                   MotionResult result, long rttNs, long stm32ProcessingUs,
+                                   boolean txCompleted) {
             this.ok = ok; this.error = error; this.response = response; this.result = result;
             this.rttNs = rttNs; this.stm32ProcessingUs = stm32ProcessingUs;
+            this.txCompleted = txCompleted;
         }
         static TransactionOutcome success(CzarProtocol.Response r, MotionResult result, long rttNs, long stm32Us) {
-            return new TransactionOutcome(true, null, r, result, rttNs, stm32Us);
+            return new TransactionOutcome(true, null, r, result, rttNs, stm32Us, true);
         }
-        static TransactionOutcome failure(String error) { return new TransactionOutcome(false,error,null,null,0L,0L); }
+        static TransactionOutcome failure(String error) {
+            return new TransactionOutcome(false, error, null, null, 0L, 0L, false);
+        }
+        static TransactionOutcome failure(String error, boolean txCompleted) {
+            return new TransactionOutcome(false, error, null, null, 0L, 0L, txCompleted);
+        }
         static TransactionOutcome failure(String error, CzarProtocol.Response r, long rttNs, long stm32Us) {
-            return new TransactionOutcome(false,error,r,null,rttNs,stm32Us);
+            return new TransactionOutcome(false, error, r, null, rttNs, stm32Us, true);
         }
     }
 
@@ -771,7 +819,11 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                     + "app_message_id,czar_sequence,czar_status,payload_len,rtt_ns,stm32_processing_us,"
                     + "event_type,event_id,trigger_sensor_id,trigger_sample_sequence,"
                     + "trigger_event_timestamp_ns,analysis_duration_us,records_received,records_used,"
-                    + "records_rejected,led_action,result_flags,detail");
+                    + "records_rejected,led_action,result_flags,detail,"
+                    + "queue_size_before,queue_size_after,batch_record_count,oldest_event_age_ms,"
+                    + "batch_collect_duration_ns,batch_send_start_ns,batch_send_end_ns,"
+                    + "batch_attempted_total,czar_tx_completed_total,czar_rx_matched_total,"
+                    + "motion_result_decoded_total,imu_records_sent_total,queue_drops_total");
             writer.newLine();
         }
 
@@ -815,8 +867,30 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             write("LOG,,,,,,,,,,,,,,,,,,,,,,,\"" + csv(detail) + "\"");
         }
 
+        synchronized void logBatchDiagnostics(int queueSizeBefore, int queueSizeAfter,
+                                               int recordCount, long oldestEventAgeMs,
+                                               long collectDurationNs, long sendStartNs,
+                                               long sendEndNs, long batchAttemptedTotal,
+                                               long txCompletedTotal, long rxMatchedTotal,
+                                               long decodedTotal, long recordsSentTotal,
+                                               long queueDropsTotal) {
+            StringBuilder row = new StringBuilder("BATCH_DIAG");
+            for (int i = 0; i < 23; i++) row.append(',');
+            row.append(queueSizeBefore).append(',').append(queueSizeAfter).append(',')
+                    .append(recordCount).append(',').append(oldestEventAgeMs).append(',')
+                    .append(collectDurationNs).append(',').append(sendStartNs).append(',')
+                    .append(sendEndNs).append(',').append(batchAttemptedTotal).append(',')
+                    .append(txCompletedTotal).append(',').append(rxMatchedTotal).append(',')
+                    .append(decodedTotal).append(',').append(recordsSentTotal).append(',')
+                    .append(queueDropsTotal);
+            write(row.toString());
+        }
+
         private void write(String line) {
             try {
+                if (!line.startsWith("BATCH_DIAG,")) {
+                    line += ",,,,,,,,,,,,,";
+                }
                 writer.write(line);
                 writer.newLine();
             } catch (Exception error) {
