@@ -7,11 +7,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.example.stm32usbprobe"
+        applicationId = "io.github.wiewior289.robotmotion.motionprobe"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1-usb-enumeration-probe"
+        versionCode = 2
+        versionName = "0.2.0-imu-usb-motion"
     }
 
     compileOptions {
@@ -26,5 +26,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":android_imu_probe"))
+    implementation(project(":robot_motion_payload"))
     testImplementation("junit:junit:4.13.2")
 }
