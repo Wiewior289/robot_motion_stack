@@ -106,8 +106,8 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
     private final AtomicLong timeouts = new AtomicLong();
     private final AtomicInteger sequence = new AtomicInteger();
     private final SecureRandom random = new SecureRandom();
-    private final int sessionId = random.nextInt();
-    private final int streamId = random.nextInt();
+    private volatile int sessionId = random.nextInt();
+    private volatile int streamId = random.nextInt();
     private final CzarProtocol.StreamDecoder decoder = new CzarProtocol.StreamDecoder();
     private final Object pendingLock = new Object();
     private boolean pendingActive;
@@ -127,8 +127,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
     private final BroadcastReceiver permissionReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (!ACTION_USB_PERMISSION.equals(intent.getAction())) return;
-            boolean granted = intent.getBooleanExtra(UsbManager.EXTRA_USB_PERMISSION_GRANTED, false);
-            if (!granted) granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false);
+            boolean granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false);
             appendLog("USB_PERMISSION granted=" + granted);
             if (granted && device != null) ioExecutor.execute(() -> openDevice(device));
         }
@@ -400,6 +399,8 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         czarRxFrames.set(0L);
         unmatchedResponses.set(0L);
         timeouts.set(0L);
+        sessionId = nextRandomId(sessionId);
+        streamId = nextRandomId(streamId);
         sequence.set(0);
         appMessageId = 0L;
         sensorSequenceAccel = sensorSequenceGyro = sensorSequenceGame = 0L;
@@ -516,7 +517,8 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         if (outcome.result != null) {
             motionResultsReceived.incrementAndGet();
             lastResult = describeResult(outcome.result);
-            eventView.setText(lastResult);
+            String resultText = lastResult;
+            runOnUiThread(() -> eventView.setText(resultText));
         }
         if (!outcome.ok) {
             lastError = outcome.error;
@@ -623,6 +625,14 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         if (type == Sensor.TYPE_ACCELEROMETER_UNCALIBRATED) return (int) sensorSequenceAccel++;
         if (type == Sensor.TYPE_GYROSCOPE_UNCALIBRATED) return (int) sensorSequenceGyro++;
         return (int) sensorSequenceGame++;
+    }
+
+    private int nextRandomId(int previous) {
+        int next;
+        do {
+            next = random.nextInt();
+        } while (next == previous);
+        return next;
     }
 
     private int nextApplicationMessageId() {

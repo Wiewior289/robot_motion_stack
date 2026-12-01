@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import io.github.wiewior289.robotmotion.protocol.RobotMotionPayloadV1;
+
 /**
  * CZAR V1 wire protocol. Pure Java: no Android dependencies.
  *
