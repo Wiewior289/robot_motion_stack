@@ -31,7 +31,7 @@ void RobotMotionLed_Init(void)
 {
     GPIO_InitTypeDef gpio = {0};
 
-    __HAL_RCC_GPIOC_CLK_ENABLE();
+    __HAL_RCC_GPIOB_CLK_ENABLE();
     HAL_GPIO_WritePin(MOTION_LED_PORT, MOTION_LED_PIN, MOTION_LED_INACTIVE);
     gpio.Pin = MOTION_LED_PIN;
     gpio.Mode = GPIO_MODE_OUTPUT_PP;
