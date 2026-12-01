@@ -2,7 +2,7 @@
 
 #include "stm32f4xx_hal.h"
 #include "robot_motion_payload_v1.h"
-#define ROBOT_MOTION_LED_TRIPLE_PULSE_INTERNAL_INTERNAL 0x03U
+#define ROBOT_MOTION_LED_TRIPLE_PULSE_INTERNAL 0x03U
 
 #define MOTION_LED_PORT GPIOB
 #define MOTION_LED_PIN GPIO_PIN_2
@@ -57,7 +57,7 @@ uint8_t RobotMotionLed_Schedule(uint8_t action, uint32_t now_us)
         count = 1U;
     else if (action == ROBOT_MOTION_LED_DOUBLE_PULSE)
         count = 2U;
-    else if (action == ROBOT_MOTION_LED_TRIPLE_PULSE)
+    else if (action == ROBOT_MOTION_LED_TRIPLE_PULSE_INTERNAL)
         count = 3U;
     else
         return 0U;
