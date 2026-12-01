@@ -25,6 +25,8 @@
 /* USER CODE BEGIN Includes */
 #include "usbd_cdc_if.h"
 #include "czar_protocol.h"
+#include "robot_motion_bench.h"
+#include "robot_motion_led.h"
 #include <string.h>
 /* USER CODE END Includes */
 
@@ -58,10 +60,8 @@ typedef enum
 static CzarParser czar_parser;
 static uint8_t czar_rx_chunk[CZAR_RX_CHUNK_SIZE];
 
-static CzarRequest czar_pending_request;
-static uint8_t czar_pending_payload[CZAR_MAX_PAYLOAD_SIZE];
+static RobotMotionBench motion_bench;
 static uint8_t czar_tx_buffer[CZAR_RESPONSE_MAX_FRAME_SIZE];
-static uint16_t czar_pending_payload_len = 0U;
 static uint16_t czar_tx_length = 0U;
 static uint32_t czar_pending_rx_us = 0U;
 static CzarTxState czar_tx_state = CZAR_TX_IDLE;
@@ -76,6 +76,8 @@ void SystemClock_Config(void);
 static void CZAR_TIM2_Init(void);
 static void CZAR_OnFrame(void *context, const CzarRequest *request);
 static void CZAR_TxPump(void);
+static uint32_t MotionBench_NowUs(void *context);
+static uint8_t MotionBench_ScheduleLed(void *context, uint8_t action);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -111,6 +113,18 @@ static void CZAR_TIM2_Init(void)
   TIM2->CR1 = TIM_CR1_CEN;
 }
 
+static uint32_t MotionBench_NowUs(void *context)
+{
+  (void)context;
+  return TIM2->CNT;
+}
+
+static uint8_t MotionBench_ScheduleLed(void *context, uint8_t action)
+{
+  (void)context;
+  return RobotMotionLed_Schedule(action, TIM2->CNT);
+}
+
 static void CZAR_OnFrame(void *context, const CzarRequest *request)
 {
   uint32_t rx_timestamp_us = TIM2->CNT;
@@ -121,48 +135,30 @@ static void CZAR_OnFrame(void *context, const CzarRequest *request)
     return;
   }
 
-  /* An IN completion may have happened just before this parser callback. */
+  /* Retire a completed IN transfer before accepting another stop-and-wait request. */
   if ((czar_tx_state == CZAR_TX_IN_FLIGHT) && (CDC_TxReady() != 0U))
   {
+    RobotMotionBench_Complete(&motion_bench);
     czar_tx_state = CZAR_TX_IDLE;
   }
 
-  if (czar_tx_state != CZAR_TX_IDLE)
+  if ((czar_tx_state != CZAR_TX_IDLE) ||
+      (RobotMotionBench_Accept(&motion_bench, request, rx_timestamp_us) == 0U))
   {
     czar_requests_rejected_while_tx_busy++;
     return;
   }
 
-  czar_pending_request = *request;
-  czar_pending_request.payload = NULL;
-  czar_pending_payload_len = 0U;
+  /* Accept() owns a byte-for-byte copy before the CZAR parser callback returns. */
   czar_pending_rx_us = rx_timestamp_us;
-
-  /*
-   * request->payload points into parser working memory and expires when this
-   * callback returns. Copy the successful request payload to the TX-owned slot.
-   * Diagnostic responses use an empty payload as this firmware's policy.
-   */
-  if (request->status == CZAR_STATUS_OK)
-  {
-    if ((request->payload == NULL) ||
-        (request->payload_len == 0U) ||
-        (request->payload_len > CZAR_MAX_PAYLOAD_SIZE))
-    {
-      czar_requests_rejected_while_tx_busy++;
-      return;
-    }
-
-    (void)memcpy(czar_pending_payload, request->payload, request->payload_len);
-    czar_pending_request.payload = czar_pending_payload;
-    czar_pending_payload_len = request->payload_len;
-  }
-
   czar_tx_state = CZAR_TX_PENDING;
 }
 
 static void CZAR_TxPump(void)
 {
+  const CzarRequest *response_request;
+  const uint8_t *response_payload;
+  uint16_t response_payload_len;
   uint32_t tx_timestamp_us;
   uint8_t result;
 
@@ -173,31 +169,61 @@ static void CZAR_TxPump(void)
       return;
     }
 
+    RobotMotionBench_Complete(&motion_bench);
     czar_tx_state = CZAR_TX_IDLE;
   }
 
-  if ((czar_tx_state != CZAR_TX_PENDING) || (CDC_TxReady() == 0U))
+  if (czar_tx_state != CZAR_TX_PENDING)
   {
     return;
   }
 
-  /*
-   * Sample immediately before serializing/submitting. The timestamp is part
-   * of the CRC-covered response header, so CRC is finalized after this read.
-   */
+  /* Decode and analyze once in main context; never run detector work in USB ISR/callback. */
+  if (RobotMotionBench_IsProcessed(&motion_bench) == 0U)
+  {
+    if (RobotMotionBench_Process(&motion_bench,
+                                 MotionBench_NowUs,
+                                 MotionBench_ScheduleLed,
+                                 NULL) == 0U)
+    {
+      czar_tx_submit_failures++;
+      RobotMotionBench_Complete(&motion_bench);
+      czar_tx_state = CZAR_TX_IDLE;
+      return;
+    }
+  }
+
+  if (CDC_TxReady() == 0U)
+  {
+    return;
+  }
+
+  if (RobotMotionBench_GetResponse(&motion_bench,
+                                   &response_request,
+                                   &response_payload,
+                                   &response_payload_len) == 0U)
+  {
+    czar_tx_submit_failures++;
+    RobotMotionBench_Complete(&motion_bench);
+    czar_tx_state = CZAR_TX_IDLE;
+    return;
+  }
+
+  /* Timestamp immediately before CZAR response serialization and USB submission. */
   tx_timestamp_us = TIM2->CNT;
   czar_tx_length = (uint16_t)Czar_BuildResponse(
       czar_tx_buffer,
       sizeof(czar_tx_buffer),
-      &czar_pending_request,
+      response_request,
       czar_pending_rx_us,
       tx_timestamp_us,
-      (czar_pending_payload_len > 0U) ? czar_pending_payload : NULL,
-      czar_pending_payload_len);
+      response_payload,
+      response_payload_len);
 
   if (czar_tx_length == 0U)
   {
     czar_tx_submit_failures++;
+    RobotMotionBench_Complete(&motion_bench);
     czar_tx_state = CZAR_TX_IDLE;
     return;
   }
@@ -209,7 +235,7 @@ static void CZAR_TxPump(void)
   }
   else if (result != USBD_BUSY)
   {
-    /* Keep the response pending and retry later; RX remains active. */
+    /* Keep the immutable response pending and retry later; RX remains active. */
     czar_tx_submit_failures++;
   }
 }
@@ -224,6 +250,7 @@ int main(void)
 
   /* USER CODE BEGIN 1 */
   CzarParser_Init(&czar_parser);
+  RobotMotionBench_Init(&motion_bench);
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -245,6 +272,7 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   CZAR_TIM2_Init();
+  RobotMotionLed_Init();
   MX_USB_DEVICE_Init();
   /* USER CODE BEGIN 2 */
 
@@ -257,7 +285,10 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    /* Retire a completed IN transfer before accepting another request. */
+    /* Advance LED pulse timing without blocking the USB service loop. */
+    RobotMotionLed_Service(TIM2->CNT);
+
+    /* Retire a completed IN transfer and service any pending application response. */
     CZAR_TxPump();
 
     /*
@@ -284,6 +315,7 @@ int main(void)
 
     /* Submit or retry a pending response without blocking RX. */
     CZAR_TxPump();
+    RobotMotionLed_Service(TIM2->CNT);
   }
   /* USER CODE END 3 */
 }

@@ -110,3 +110,42 @@ ROBOT MOTION payload V1 codec tests: PASS
 The codec decodes IMU_BATCH, encodes IMU_BATCH byte-for-byte, decodes MOTION_RESULT,
 and encodes MOTION_RESULT. It has no HAL, USB CDC or CZAR dependency. The main-loop
 dispatcher, detector and LED pattern state machine remain a separate Step B.
+
+
+## Step B: STM32 bench dispatcher and LED integration
+
+The main-loop adapter now owns the CZAR/application boundary. The CZAR callback copies
+parser-owned payload bytes into `RobotMotionBench` before returning. Decode, detector,
+MOTION_RESULT serialization and LED scheduling run later in main context. The application
+codec remains transport-independent; only `robot_motion_bench.c` includes both CZAR and
+Robot Motion APIs.
+
+New firmware modules:
+
+- `Core/Inc/robot_motion_bench.h`, `Core/Src/robot_motion_bench.c`: bounded single-request
+  dispatcher, synthetic threshold detector, CZAR status mapping and response payload.
+- `Core/Inc/robot_motion_led.h`, `Core/Src/robot_motion_led.c`: non-blocking PC13 active-low
+  single/double pulse state machine for the WeAct Blackpill board.
+
+Bench detector starting parameters (not protocol fields): impact vector magnitude >= 25 m/s^2;
+impact re-arm <= 15 m/s^2; sustained positive/negative Z >= 14 m/s^2 for 60 ms; Z re-arm
+inside +/-10 m/s^2. These values are deliberately exposed in `robot_motion_bench.h` and must
+be tuned against measured Exynos traces. They are not validated safety thresholds.
+
+Detector timing is measured only around the detector function using the existing TIM2 1 MHz
+counter. Decode, LED scheduling, serialization and USB transfer are excluded. The response
+reports LED scheduling acceptance, not completion of the physical pulse pattern.
+
+Host integration test command:
+
+```sh
+cc -std=c99 -Wall -Wextra -Werror -pedantic \\
+  -Iintegrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc \\
+  integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_payload_v1.c \\
+  integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_bench.c \\
+  docs/STM32_INTEGRATIONS/test_robot_motion_bench.c \\
+  -o /tmp/test_robot_motion_bench
+/tmp/test_robot_motion_bench
+```
+
+Expected output: `ROBOT MOTION bench dispatcher tests: PASS`.
