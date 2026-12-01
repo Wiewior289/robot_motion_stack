@@ -131,6 +131,12 @@ public final class CzarProtocol {
         return null;
     }
 
+
+    /** Decode one complete MOTION_RESULT application payload carried inside CZAR PAYLOAD. */
+    public static RobotMotionPayloadV1.MotionResult decodeMotionResult(byte[] payload) {
+        return RobotMotionPayloadV1.decodeMotionResult(payload);
+    }
+
     public static boolean isKnownStatus(int status) {
         return status >= STATUS_OK && status <= STATUS_CRC_ERROR;
     }
