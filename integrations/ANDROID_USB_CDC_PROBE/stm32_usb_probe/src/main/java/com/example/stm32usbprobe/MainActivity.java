@@ -875,7 +875,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                                                long decodedTotal, long recordsSentTotal,
                                                long queueDropsTotal) {
             StringBuilder row = new StringBuilder("BATCH_DIAG");
-            for (int i = 0; i < 23; i++) row.append(',');
+            for (int i = 0; i < 24; i++) row.append(',');
             row.append(queueSizeBefore).append(',').append(queueSizeAfter).append(',')
                     .append(recordCount).append(',').append(oldestEventAgeMs).append(',')
                     .append(collectDurationNs).append(',').append(sendStartNs).append(',')
