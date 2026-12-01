@@ -84,6 +84,8 @@ static uint16_t process_rotation_vector(RobotMotionDetectorV2 *d,
     float half_angle;
     float sin_half;
     float cos_threshold;
+    float rearm_sin_half;
+    float rearm_cos_threshold;
     float tilt_metric;
     float threshold_rad;
     float axis_metric[3];
@@ -141,12 +143,33 @@ static uint16_t process_rotation_vector(RobotMotionDetectorV2 *d,
 
     threshold_rad = config->tilt_threshold_deg * DEG_TO_RAD_F;
     half_angle = 0.5f * threshold_rad;
-    sin_half = half_angle - ((half_angle * half_angle * half_angle) / 6.0f);
-    cos_threshold = 1.0f - (2.0f * sin_half * sin_half);
+    /* Bhaskara sine approximation over [0, pi/2], avoiding libm on the MCU. */
+    {
+        const float pi = 3.14159265359f;
+        float product = half_angle * (pi - half_angle);
+        sin_half = (16.0f * product) /
+                   ((5.0f * pi * pi) - (4.0f * product));
+        cos_threshold = 1.0f - (2.0f * sin_half * sin_half);
 
-    /* Quaternion scalar is cos(angle/2); sign-invariant absolute dot. */
-    tilt_metric = (dot <= cos_threshold) ? 1.0f : 0.0f;
-    d->tilt_active = (uint8_t)tilt_metric;
+        half_angle *= 0.6f;
+        product = half_angle * (pi - half_angle);
+        rearm_sin_half = (16.0f * product) /
+                         ((5.0f * pi * pi) - (4.0f * product));
+        rearm_cos_threshold = 1.0f -
+                              (2.0f * rearm_sin_half * rearm_sin_half);
+    }
+
+    /* Hysteresis: assert at configured angle, clear below 60% of it. */
+    if (d->tilt_active == 0U)
+    {
+        if (dot <= cos_threshold)
+            d->tilt_active = 1U;
+    }
+    else if (dot > rearm_cos_threshold)
+    {
+        d->tilt_active = 0U;
+    }
+    tilt_metric = (float)d->tilt_active;
 
     if (d->detector_latched != 0U)
     {
@@ -362,6 +385,7 @@ void RobotMotionDetectorV2_ProcessBatch(RobotMotionDetectorV2 *d,
         }
 
         if ((event_type != ROBOT_MOTION_EVENT_NONE) &&
+            (r->event_timestamp_ns != 0U) &&
             (result->event_type == ROBOT_MOTION_EVENT_NONE))
         {
             result->event_type = event_type;
