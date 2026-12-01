@@ -1111,7 +1111,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             runOnUiThread(() -> {
                 startButton.setEnabled(connection != null && bulkOut != null);
                 stopButton.setEnabled(false);
-                applyConfigButton.setEnabled(false);
+                setTuningControlsEnabled(false);
             });
             refreshStatus();
         });
