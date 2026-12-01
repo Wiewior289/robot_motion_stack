@@ -12,6 +12,10 @@ on:
       - 'integrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc/robot_motion_config_v1.h'
       - 'integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_config_v1.c'
       - 'docs/STM32_INTEGRATIONS/test_robot_motion_config_v1.c'
+      - 'integrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc/robot_motion_result_v2.h'
+      - 'integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_result_v2.c'
+      - 'docs/STM32_INTEGRATIONS/test_robot_motion_result_v2.c'
+      - 'protocol/ROBOT_MOTION_RESULT_V2.md'
       - 'integrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc/robot_motion_detector_v2.h'
       - 'integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_detector_v2.c'
       - 'docs/STM32_INTEGRATIONS/test_robot_motion_detector_v2.c'
@@ -30,6 +34,10 @@ on:
       - 'integrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc/robot_motion_config_v1.h'
       - 'integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_config_v1.c'
       - 'docs/STM32_INTEGRATIONS/test_robot_motion_config_v1.c'
+      - 'integrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc/robot_motion_result_v2.h'
+      - 'integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_result_v2.c'
+      - 'docs/STM32_INTEGRATIONS/test_robot_motion_result_v2.c'
+      - 'protocol/ROBOT_MOTION_RESULT_V2.md'
       - 'integrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc/robot_motion_detector_v2.h'
       - 'integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_detector_v2.c'
       - 'docs/STM32_INTEGRATIONS/test_robot_motion_detector_v2.c'
@@ -75,6 +83,14 @@ jobs:
             docs/STM32_INTEGRATIONS/test_robot_motion_detector_v2.c \
             -o /tmp/test_robot_motion_detector_v2
           /tmp/test_robot_motion_detector_v2
+      - name: Compile and run Motion Result V2 tests
+        run: |
+          cc -std=c99 -Wall -Wextra -Werror -pedantic \
+            -Iintegrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc \
+            integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_result_v2.c \
+            docs/STM32_INTEGRATIONS/test_robot_motion_result_v2.c \
+            -o /tmp/test_robot_motion_result_v2
+          /tmp/test_robot_motion_result_v2
       - name: Compile bench dispatcher integration tests
         run: |
           cc -std=c99 -Wall -Wextra -Werror -pedantic \
@@ -82,6 +98,7 @@ jobs:
             integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_payload_v1.c \
             integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_config_v1.c \
             integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_detector_v2.c \
+            integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_result_v2.c \
             integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_bench.c \
             integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/czar_protocol.c \
             docs/STM32_INTEGRATIONS/test_robot_motion_bench.c \
