@@ -71,6 +71,48 @@ def simulate_firmware(batches, impact_on=25.0, impact_rearm=15.0,
     persist_ns = int(lift_persist_ms * 1e6)
     replay = []
     for batch in batches:
+        if batch.get("result_kind") == "MOTION_RESULT_V2":
+            real = batch["result"]
+            detail = str(real.get("detail") or "")
+            axis_id = None
+            config_id = None
+            for token in detail.split(";"):
+                if token.startswith("axis_id="):
+                    try:
+                        axis_id = int(token.split("=", 1)[1])
+                    except ValueError:
+                        pass
+                elif token.startswith("config_id="):
+                    try:
+                        config_id = int(token.split("=", 1)[1])
+                    except ValueError:
+                        pass
+            records = batch["records"]
+            replay.append({
+                "czar_sequence": batch["sequence"],
+                "detector_version": "V2",
+                "replay_supported": False,
+                "replay_event_type": np.nan,
+                "replay_trigger_sample_sequence": np.nan,
+                "replay_trigger_event_timestamp_ns": np.nan,
+                "stm32_event_type": int(real.get("event_type") or 0),
+                "stm32_axis_id": axis_id,
+                "stm32_config_id": config_id,
+                "stm32_trigger_sample_sequence": int(real.get("trigger_sample_sequence") or 0),
+                "stm32_trigger_event_timestamp_ns": int(real.get("trigger_event_timestamp_ns") or 0),
+                "replay_matches_stm32": np.nan,
+                "records_received_replay": len(records),
+                "records_used_replay": int(real.get("records_used") or 0),
+                "records_rejected_replay": int(real.get("records_rejected") or 0),
+                "records_used_stm32": int(real.get("records_used") or 0),
+                "records_rejected_stm32": int(real.get("records_rejected") or 0),
+                "impact_latched_after_batch": np.nan,
+                "lift_latched_after_batch": np.nan,
+                "lift_direction_after_batch": np.nan,
+                "lift_since_ns_after_batch": np.nan,
+            })
+            continue
+
         found = False
         event_type = 0
         trigger = None
@@ -113,46 +155,6 @@ def simulate_firmware(batches, impact_on=25.0, impact_rearm=15.0,
                     lift_latched = True
 
         real = batch["result"]
-        if batch.get("result_kind") == "MOTION_RESULT_V2":
-            detail = str(real.get("detail") or "")
-            axis_id = None
-            config_id = None
-            for token in detail.split(";"):
-                if token.startswith("axis_id="):
-                    try:
-                        axis_id = int(token.split("=", 1)[1])
-                    except ValueError:
-                        pass
-                elif token.startswith("config_id="):
-                    try:
-                        config_id = int(token.split("=", 1)[1])
-                    except ValueError:
-                        pass
-            replay.append({
-                "czar_sequence": batch["sequence"],
-                "detector_version": "V2",
-                "replay_supported": False,
-                "replay_event_type": np.nan,
-                "replay_trigger_sample_sequence": np.nan,
-                "replay_trigger_event_timestamp_ns": np.nan,
-                "stm32_event_type": int(real.get("event_type") or 0),
-                "stm32_axis_id": axis_id,
-                "stm32_config_id": config_id,
-                "stm32_trigger_sample_sequence": int(real.get("trigger_sample_sequence") or 0),
-                "stm32_trigger_event_timestamp_ns": int(real.get("trigger_event_timestamp_ns") or 0),
-                "replay_matches_stm32": np.nan,
-                "records_received_replay": len(records),
-                "records_used_replay": used,
-                "records_rejected_replay": rejected,
-                "records_used_stm32": int(real.get("records_used") or 0),
-                "records_rejected_stm32": int(real.get("records_rejected") or 0),
-                "impact_latched_after_batch": np.nan,
-                "lift_latched_after_batch": np.nan,
-                "lift_direction_after_batch": np.nan,
-                "lift_since_ns_after_batch": np.nan,
-            })
-            continue
-
         real_type = int(real.get("event_type") or 0)
         real_trigger_seq = int(real.get("trigger_sample_sequence") or 0)
         real_trigger_ts = int(real.get("trigger_event_timestamp_ns") or 0)
@@ -235,14 +237,35 @@ def make_plots(imu, replay, outdir, stem):
     ax.grid(True, alpha=.25); ax.legend(ncol=3); fig.tight_layout()
     p1=outdir/f"{stem}_axes_and_triggers.png"; fig.savefig(p1,dpi=150); plt.close(fig)
 
+    v1 = replay[replay.replay_supported == True]
     fig, ax = plt.subplots(figsize=(15,4))
-    ax.step(replay.czar_sequence, replay.stm32_event_type, where="mid", label="STM32")
-    ax.step(replay.czar_sequence, replay.replay_event_type, where="mid", linestyle="--", label="replay")
-    ax.set_xlabel("CZAR sequence"); ax.set_ylabel("event_type")
-    ax.set_yticks([0,1,2], ["NONE","IMPACT","LIFT_Z"])
-    ax.set_title(f"{stem}: STM32 vs replay")
+    if len(v1):
+        ax.step(v1.czar_sequence, v1.stm32_event_type, where="mid", label="STM32 V1")
+        ax.step(v1.czar_sequence, v1.replay_event_type, where="mid", linestyle="--", label="V1 replay")
+        ax.set_yticks([0,1,2], ["NONE","IMPACT","LIFT_Z"])
+    else:
+        ax.text(0.5, 0.5, "No V1 batches in this session", ha="center", va="center",
+                transform=ax.transAxes)
+    ax.set_xlabel("CZAR sequence"); ax.set_ylabel("V1 event_type")
+    ax.set_title(f"{stem}: frozen V1 replay (V2 batches excluded)")
     ax.grid(True, alpha=.25); ax.legend(); fig.tight_layout()
     p2=outdir/f"{stem}_replay_compare.png"; fig.savefig(p2,dpi=150); plt.close(fig)
+
+    v2 = replay[(replay.detector_version == "V2") & (replay.stm32_event_type > 0)]
+    if len(v2):
+        fig, ax = plt.subplots(figsize=(15,4))
+        for row in v2.itertuples():
+            axis = int(row.stm32_axis_id) if pd.notna(row.stm32_axis_id) else 0
+            config = int(row.stm32_config_id) if pd.notna(row.stm32_config_id) else 0
+            label = f"type={int(row.stm32_event_type)} axis={axis} config={config}"
+            ax.axvline(row.czar_sequence, alpha=.25)
+            ax.text(row.czar_sequence, 0.8, label, rotation=90, fontsize=7)
+        ax.set_ylim(0, 1)
+        ax.set_xlabel("CZAR sequence"); ax.set_yticks([])
+        ax.set_title(f"{stem}: adaptive V2 events by axis/config")
+        ax.grid(True, alpha=.25); fig.tight_layout()
+        p3=outdir/f"{stem}_v2_events.png"; fig.savefig(p3,dpi=150); plt.close(fig)
+        return [p1.name,p2.name,p3.name]
     return [p1.name,p2.name]
 
 
@@ -315,8 +338,8 @@ def main():
     for path in args.csv:
         s,_,plots=analyze(path,args.out,args)
         summaries.append(s)
-        print(f"\n{s['file']}: {s['stm32_event_count']} zdarzeń STM32, replay "
-              f"{s['replay_exact_matches']}/{s['replay_batches']} zgodnych batchy")
+        print(f"\n{s['file']}: events V1/V2={s['v1_event_count']}/{s['v2_event_count']}; "
+              f"V1 replay {s['v1_replay_exact_matches']}/{s['v1_replay_batches']}")
         print(f"  użyte/odrzucone wg STM32: {s['records_used_sum']}/{s['records_rejected_sum']}")
         print(f"  RTT med/P95/max: {s['rtt_ms']['median']:.3f}/{s['rtt_ms']['p95']:.3f}/"
               f"{s['rtt_ms']['max']:.3f} ms")
