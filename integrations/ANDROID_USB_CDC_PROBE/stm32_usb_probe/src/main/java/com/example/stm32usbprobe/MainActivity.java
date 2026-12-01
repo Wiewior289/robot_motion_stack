@@ -389,6 +389,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             refreshStatus();
             return;
         }
+
         sampleQueue.clear();
         txQueueDrops.set(0L);
         captureRunning.set(true);
@@ -402,15 +403,22 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         sequence.set(0);
         appMessageId = 0L;
         sensorSequenceAccel = sensorSequenceGyro = sensorSequenceGame = 0L;
-        int registered = reader.start(Arrays.asList(
-                new SensorRequest(Sensor.TYPE_ACCELEROMETER_UNCALIBRATED, 10_000, 0),
-                new SensorRequest(Sensor.TYPE_GYROSCOPE_UNCALIBRATED, 10_000, 0),
-                new SensorRequest(Sensor.TYPE_GAME_ROTATION_VECTOR, 20_000, 0)));
+
+        int registered;
+        try {
+            registered = reader.start(Arrays.asList(
+                    new SensorRequest(Sensor.TYPE_ACCELEROMETER_UNCALIBRATED, 10_000, 0),
+                    new SensorRequest(Sensor.TYPE_GYROSCOPE_UNCALIBRATED, 10_000, 0),
+                    new SensorRequest(Sensor.TYPE_GAME_ROTATION_VECTOR, 20_000, 0)));
+        } catch (RuntimeException error) {
+            registered = 0;
+            lastError = "Sensor start failed: " + error;
+        }
         if (registered == 0) {
             captureRunning.set(false);
-            logger.close();
+            SessionLogger failed = logger;
             logger = null;
-            lastError = "No IMU sensors registered";
+            if (failed != null) failed.close();
             refreshStatus();
             return;
         }
