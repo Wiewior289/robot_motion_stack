@@ -86,7 +86,6 @@ static uint16_t process_rotation_vector(RobotMotionDetectorV2 *d,
     float cos_threshold;
     float rearm_sin_half;
     float rearm_cos_threshold;
-    float tilt_metric;
     float threshold_rad;
     float axis_metric[3];
     uint8_t i;
@@ -169,7 +168,6 @@ static uint16_t process_rotation_vector(RobotMotionDetectorV2 *d,
     {
         d->tilt_active = 0U;
     }
-    tilt_metric = (float)d->tilt_active;
 
     if (d->detector_latched != 0U)
     {
