@@ -40,8 +40,10 @@ All offsets above are relative to the body start. The three float thresholds and
 - Successful SET increments CONFIG_ID on STM32 and returns the complete accepted
   configuration in CONFIG_RESPONSE.
 - Configuration is RAM-only. MCU reset restores firmware defaults.
-- Disconnecting USB alone does not reset MCU RAM. The Android app may send GET on
-  reconnect and explicitly request defaults or restore its desired test profile.
+- A new CZAR session ID also restores defaults before accepting the first request
+  of that session. Android must create a fresh session ID after USB reconnect.
+- A physical cable disconnect without a new CZAR session is not observable by this
+  application layer and therefore cannot itself reset the RAM configuration.
 
 ## Initial bounds
 
