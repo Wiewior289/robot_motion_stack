@@ -150,3 +150,36 @@ cc -std=c99 -Wall -Wextra -Werror -pedantic \\
 ```
 
 Expected output: `ROBOT MOTION bench dispatcher tests: PASS`.
+
+
+## Runtime motion configuration payload V1
+
+The temporary STM32 detector configuration is a separate application payload:
+- `robot_motion_config_v1.h/.c`: fixed-size CONFIG_COMMAND / CONFIG_RESPONSE codec.
+- `RobotMotionBench` owns the active configuration in RAM and initializes it to
+  firmware defaults on MCU startup.
+- GET returns the active configuration; SET validates all fields and applies the
+  complete structure atomically. Invalid SET does not alter the previous config.
+- The accepted CONFIG_ID is assigned by STM32 and increments on every successful SET.
+- No Flash/EEPROM persistence is used. USB disconnect alone does not reset MCU RAM;
+  MCU reset restores defaults.
+- CZAR V1 framing, CRC, sequence and response envelope are unchanged.
+
+Host test:
+
+```sh
+cc -std=c99 -Wall -Wextra -Werror -pedantic \
+  -Iintegrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc \
+  integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_config_v1.c \
+  docs/STM32_INTEGRATIONS/test_robot_motion_config_v1.c \
+  -o /tmp/test_robot_motion_config_v1
+/tmp/test_robot_motion_config_v1
+```
+
+Expected output: `ROBOT MOTION CONFIG V1 tests: PASS`.
+
+Current scope note: CONFIG SET/GET transport and RAM storage are implemented as
+firmware infrastructure. The existing BENCH_THRESHOLD_V1 detector has not yet been
+converted to consume the per-axis/baseline/tilt settings; that is the next detector
+implementation task and must be completed before the Android controls are presented
+as active tuning controls.
