@@ -1324,7 +1324,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             if (outcome.resultV2 != null) {
                 RobotMotionResultV2 result = outcome.resultV2;
                 String detail = "V2;axis_id=" + result.axisId + ";detector_id="
-                        + result.detectorId + ";config_id=" + activeConfigId;
+                        + result.detectorId + ";config_id=" + result.configId;
                 write("MOTION_RESULT_V2,,,,,," + Integer.toUnsignedString(messageId) + ","
                         + Integer.toUnsignedString(czarSequence) + "," + CzarProtocol.STATUS_OK + ","
                         + outcome.response.payloadLength() + "," + outcome.rttNs + ","
