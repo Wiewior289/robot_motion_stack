@@ -66,7 +66,7 @@ static void test_axis_x_detection_and_rearm(void)
         make_accel(&sample, i, 1000000000ULL + ((uint64_t)i * 10000000ULL),
                    0.0f, 0.0f, 9.8f);
         process_one(&detector, &config, &sample, &result);
-        assert(result.event_type == ROBOT_MOTION_EVENT_NONE);
+        assert(result.event_type == ROBOT_MOTION_V2_EVENT_NONE);
     }
 
     make_accel(&sample, 10U, 1100000000ULL, 4.0f, 0.0f, 9.8f);
@@ -75,7 +75,8 @@ static void test_axis_x_detection_and_rearm(void)
 
     make_accel(&sample, 11U, 1110000000ULL, 4.0f, 0.0f, 9.8f);
     process_one(&detector, &config, &sample, &result);
-    assert(result.event_type == ROBOT_MOTION_EVENT_AXIS_X);
+    assert(result.event_type == ROBOT_MOTION_V2_EVENT_AXIS_DEVIATION);
+    assert(result.axis_id == ROBOT_MOTION_V2_AXIS_X);
     assert(result.trigger_sample_sequence == 11U);
     assert(detector.detector_latched == 1U);
 
@@ -112,7 +113,8 @@ static void test_tilt_x_from_rotation_vector(void)
 
     make_rotation(&sample, 3U, 2040000000ULL, sin_30, 0.0f, 0.0f, cos_30);
     process_one(&detector, &config, &sample, &result);
-    assert(result.event_type == ROBOT_MOTION_EVENT_TILT_X);
+    assert(result.event_type == ROBOT_MOTION_V2_EVENT_TILT);
+    assert(result.axis_id == ROBOT_MOTION_V2_AXIS_X);
     assert(result.trigger_sample_sequence == 3U);
     assert(detector.detector_latched == 1U);
 }
