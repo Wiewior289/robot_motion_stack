@@ -11,7 +11,7 @@ binary32 floats are little-endian.
 | CONFIG_COMMAND | 0x03 | Android -> STM32 |
 | CONFIG_RESPONSE | 0x04 | STM32 -> Android |
 
-Both use the common 12-byte Robot Motion header. The body is exactly 48 bytes.
+Both use the common 12-byte Robot Motion header. The body is exactly 50 bytes.
 
 ## Body layout
 
@@ -30,7 +30,7 @@ Both use the common 12-byte Robot Motion header. The body is exactly 48 bytes.
 | 46 | 2 | REARM_SAMPLES |
 | 48 | 2 | COOLDOWN_MS |
 
-Correction: Body offsets above are relative to the body start; total body size is 50 bytes.
+All offsets above are relative to the body start. The three float thresholds and other parameter fields occupy 48 bytes; COMMAND and STATUS add 2 bytes, so total body size is 50 bytes.
 
 ## Command semantics
 
