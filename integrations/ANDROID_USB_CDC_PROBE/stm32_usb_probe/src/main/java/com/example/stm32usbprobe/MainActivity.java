@@ -86,7 +86,6 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
     private Button startButton;
     private Button stopButton;
 
-    private final AndroidImuReader imuReader = null; // initialized lazily with Activity context
     private AndroidImuReader reader;
     private final ArrayBlockingQueue<ImuSample> sampleQueue =
             new ArrayBlockingQueue<>(IMU_QUEUE_CAPACITY);
