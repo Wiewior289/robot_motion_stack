@@ -1,26 +1,27 @@
 #include "robot_motion_bench.h"
+#include "robot_motion_result_v2.h"
 
 #include <string.h>
 
 
-static uint8_t event_led_action(uint16_t event_type)
+static uint8_t event_led_action_v1(uint16_t event_type)
 {
-    switch (event_type)
+    if (event_type == ROBOT_MOTION_EVENT_IMPACT) return ROBOT_MOTION_LED_SINGLE_PULSE;
+    if (event_type == ROBOT_MOTION_EVENT_LIFT_Z) return ROBOT_MOTION_LED_DOUBLE_PULSE;
+    return ROBOT_MOTION_LED_NONE;
+}
+
+static uint8_t event_led_action_v2(uint16_t event_type, uint8_t axis_id)
+{
+    if (event_type == ROBOT_MOTION_V2_EVENT_IMPACT) return ROBOT_MOTION_V2_LED_SINGLE;
+    if ((event_type == ROBOT_MOTION_V2_EVENT_AXIS_DEVIATION) ||
+        (event_type == ROBOT_MOTION_V2_EVENT_TILT))
     {
-        case ROBOT_MOTION_EVENT_IMPACT:
-        case ROBOT_MOTION_EVENT_AXIS_X:
-        case ROBOT_MOTION_EVENT_TILT_X:
-            return ROBOT_MOTION_LED_SINGLE_PULSE;
-        case ROBOT_MOTION_EVENT_LIFT_Z:
-        case ROBOT_MOTION_EVENT_AXIS_Y:
-        case ROBOT_MOTION_EVENT_TILT_Y:
-            return ROBOT_MOTION_LED_DOUBLE_PULSE;
-        case ROBOT_MOTION_EVENT_AXIS_Z:
-        case ROBOT_MOTION_EVENT_TILT_Z:
-            return ROBOT_MOTION_LED_TRIPLE_PULSE;
-        default:
-            return ROBOT_MOTION_LED_NONE;
+        if (axis_id == ROBOT_MOTION_V2_AXIS_X) return ROBOT_MOTION_V2_LED_SINGLE;
+        if (axis_id == ROBOT_MOTION_V2_AXIS_Y) return ROBOT_MOTION_V2_LED_DOUBLE;
+        if (axis_id == ROBOT_MOTION_V2_AXIS_Z) return ROBOT_MOTION_V2_LED_TRIPLE;
     }
+    return ROBOT_MOTION_V2_LED_NONE;
 }
 
 static uint8_t is_accelerometer(uint16_t sensor_id)
@@ -221,7 +222,6 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
                                  RobotMotionBenchLedFn led_fn,
                                  void *context)
 {
-    RobotMotionResult motion_result;
     RobotMotionStatus decode_status;
     uint32_t detector_start;
     uint32_t detector_end;
@@ -245,7 +245,6 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
     {
         RobotMotionConfigMessage command;
         size_t config_length = 0U;
-
         decode_status = RobotMotionConfig_DecodeCommand(bench->request_payload,
                                                          bench->request_payload_len,
                                                          &command);
@@ -257,14 +256,12 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
             bench->processed = 1U;
             return 1U;
         }
-
         if (command.status == ROBOT_MOTION_CONFIG_STATUS_OK)
         {
             if (command.command == ROBOT_MOTION_CONFIG_CMD_SET)
             {
                 command.config.config_id = bench->config.config_id + 1U;
-                if (command.config.config_id == 0U)
-                    command.config.config_id = 1U;
+                if (command.config.config_id == 0U) command.config.config_id = 1U;
                 bench->config = command.config;
                 bench->config_active = 1U;
                 RobotMotionDetectorV2_Reset(&bench->adaptive_detector);
@@ -275,11 +272,12 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
                 command.status = ROBOT_MOTION_CONFIG_STATUS_BAD_COMMAND;
             }
         }
-
         if (command.status != ROBOT_MOTION_CONFIG_STATUS_OK)
             bench->config_rejections++;
 
-        if (RobotMotionConfig_EncodeResponse(bench->next_message_id++,
+        response_message_id = bench->next_message_id++;
+        if (bench->next_message_id == 0U) bench->next_message_id = 1U;
+        if (RobotMotionConfig_EncodeResponse(response_message_id,
                                              command.command,
                                              command.status,
                                              (command.status == ROBOT_MOTION_CONFIG_STATUS_OK) ?
@@ -294,8 +292,6 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
         }
         else
         {
-            if (bench->next_message_id == 0U)
-                bench->next_message_id = 1U;
             bench->request.status = CZAR_STATUS_OK;
             bench->response_payload_len = (uint16_t)config_length;
         }
@@ -327,67 +323,90 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
     if (bench->config_active != 0U)
     {
         RobotMotionDetectorV2Result adaptive_result;
-        uint16_t i;
+        RobotMotionResultV2 motion_result_v2;
+        uint8_t led_action;
 
         RobotMotionDetectorV2_ProcessBatch(&bench->adaptive_detector,
                                            &bench->config,
                                            &bench->decoded_batch,
                                            &adaptive_result);
-        (void)memset(&motion_result, 0, sizeof(motion_result));
-        motion_result.in_reply_to_message_id = bench->decoded_batch.message_id;
-        motion_result.detector_id = ROBOT_MOTION_DETECTOR_BENCH_ADAPTIVE_V2;
-        motion_result.event_type = adaptive_result.event_type;
-        motion_result.trigger_sensor_id = adaptive_result.trigger_sensor_id;
-        motion_result.trigger_sample_sequence = adaptive_result.trigger_sample_sequence;
-        motion_result.trigger_event_timestamp_ns = adaptive_result.trigger_event_timestamp_ns;
-        motion_result.records_received = bench->decoded_batch.record_count;
-        motion_result.records_used = adaptive_result.records_used;
-        motion_result.records_rejected = adaptive_result.records_rejected;
-        motion_result.result_flags = ROBOT_MOTION_RESULT_FLAG_DECISION_VALID;
-        if (motion_result.event_type != ROBOT_MOTION_EVENT_NONE)
+        (void)memset(&motion_result_v2, 0, sizeof(motion_result_v2));
+        motion_result_v2.in_reply_to_message_id = bench->decoded_batch.message_id;
+        motion_result_v2.detector_id = ROBOT_MOTION_DETECTOR_ADAPTIVE_V2;
+        motion_result_v2.event_type = adaptive_result.event_type;
+        motion_result_v2.axis_id = adaptive_result.axis_id;
+        motion_result_v2.trigger_sensor_id = adaptive_result.trigger_sensor_id;
+        motion_result_v2.trigger_sample_sequence = adaptive_result.trigger_sample_sequence;
+        motion_result_v2.trigger_event_timestamp_ns = adaptive_result.trigger_event_timestamp_ns;
+        motion_result_v2.records_received = bench->decoded_batch.record_count;
+        motion_result_v2.records_used = adaptive_result.records_used;
+        motion_result_v2.records_rejected = adaptive_result.records_rejected;
+        motion_result_v2.result_flags = ROBOT_MOTION_RESULT_FLAG_DECISION_VALID;
+        if (motion_result_v2.event_type != ROBOT_MOTION_V2_EVENT_NONE)
         {
-            motion_result.event_id = bench->next_event_id++;
-            if (bench->next_event_id == 0U)
-                bench->next_event_id = 1U;
+            motion_result_v2.event_id = bench->next_event_id++;
+            if (bench->next_event_id == 0U) bench->next_event_id = 1U;
             bench->detector_events++;
         }
-        (void)i;
+        led_action = event_led_action_v2(motion_result_v2.event_type,
+                                         motion_result_v2.axis_id);
+        if ((led_action != ROBOT_MOTION_V2_LED_NONE) &&
+            (led_fn != NULL) && (led_fn(context, led_action) != 0U))
+        {
+            motion_result_v2.led_action = led_action;
+            motion_result_v2.result_flags |= ROBOT_MOTION_RESULT_FLAG_LED_SCHEDULED;
+        }
+        detector_end = clock_fn(context);
+        motion_result_v2.analysis_duration_us = detector_end - detector_start;
+        response_message_id = bench->next_message_id++;
+        if (bench->next_message_id == 0U) bench->next_message_id = 1U;
+        if (RobotMotionV2_EncodeResult(response_message_id,
+                                       &motion_result_v2,
+                                       bench->response_payload,
+                                       sizeof(bench->response_payload),
+                                       &encoded_length) != ROBOT_MOTION_STATUS_OK)
+        {
+            bench->request.status = CZAR_STATUS_PAYLOAD_ERROR;
+            bench->response_payload_len = 0U;
+            bench->application_decode_errors++;
+        }
+        else
+        {
+            bench->request.status = CZAR_STATUS_OK;
+            bench->response_payload_len = (uint16_t)encoded_length;
+        }
     }
     else
     {
+        RobotMotionResult motion_result;
+        uint8_t led_action;
         (void)detect_batch(bench, &bench->decoded_batch, 0U, &motion_result);
-    }
-    detector_end = clock_fn(context);
-    motion_result.analysis_duration_us = detector_end - detector_start;
-
-    {
-        uint8_t led_action = event_led_action(motion_result.event_type);
+        detector_end = clock_fn(context);
+        motion_result.analysis_duration_us = detector_end - detector_start;
+        led_action = event_led_action_v1(motion_result.event_type);
         if ((led_action != ROBOT_MOTION_LED_NONE) &&
             (led_fn != NULL) && (led_fn(context, led_action) != 0U))
         {
             motion_result.led_action = led_action;
             motion_result.result_flags |= ROBOT_MOTION_RESULT_FLAG_LED_SCHEDULED;
         }
-    }
-
-    response_message_id = bench->next_message_id++;
-    if (bench->next_message_id == 0U)
-        bench->next_message_id = 1U;
-
-    if (RobotMotion_EncodeMotionResult(response_message_id,
-                                       &motion_result,
-                                       bench->response_payload,
-                                       sizeof(bench->response_payload),
-                                       &encoded_length) != ROBOT_MOTION_STATUS_OK)
-    {
-        bench->request.status = CZAR_STATUS_PAYLOAD_ERROR;
-        bench->response_payload_len = 0U;
-        bench->application_decode_errors++;
-    }
-    else
-    {
-        bench->request.status = CZAR_STATUS_OK;
-        bench->response_payload_len = (uint16_t)encoded_length;
+        response_message_id = bench->next_message_id++;
+        if (bench->next_message_id == 0U) bench->next_message_id = 1U;
+        if (RobotMotion_EncodeMotionResult(response_message_id,
+                                           &motion_result,
+                                           bench->response_payload,
+                                           sizeof(bench->response_payload),
+                                           &encoded_length) != ROBOT_MOTION_STATUS_OK)
+        {
+            bench->request.status = CZAR_STATUS_PAYLOAD_ERROR;
+            bench->response_payload_len = 0U;
+            bench->application_decode_errors++;
+        }
+        else
+        {
+            bench->request.status = CZAR_STATUS_OK;
+            bench->response_payload_len = (uint16_t)encoded_length;
+        }
     }
 
     bench->processed = 1U;
