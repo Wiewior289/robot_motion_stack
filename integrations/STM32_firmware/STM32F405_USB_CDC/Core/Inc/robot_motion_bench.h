@@ -34,6 +34,7 @@ typedef struct
 
     uint8_t response_payload[ROBOT_MOTION_CONFIG_WIRE_SIZE];
     RobotMotionConfig config;
+    uint32_t config_session_id;
     uint16_t response_payload_len;
 
     uint32_t next_message_id;
