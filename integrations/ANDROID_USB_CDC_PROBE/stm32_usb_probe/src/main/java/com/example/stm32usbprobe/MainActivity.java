@@ -21,6 +21,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import io.github.wiewior289.robotmotion.imu.AndroidImuReader;
@@ -30,6 +31,9 @@ import io.github.wiewior289.robotmotion.protocol.RobotMotionPayloadV1;
 import io.github.wiewior289.robotmotion.protocol.RobotMotionPayloadV1.ImuBatch;
 import io.github.wiewior289.robotmotion.protocol.RobotMotionPayloadV1.ImuRecord;
 import io.github.wiewior289.robotmotion.protocol.RobotMotionPayloadV1.MotionResult;
+import io.github.wiewior289.robotmotion.protocol.RobotMotionConfigV1;
+import io.github.wiewior289.robotmotion.protocol.RobotMotionConfigV1.Config;
+import io.github.wiewior289.robotmotion.protocol.RobotMotionResultV2;
 
 import java.io.BufferedWriter;
 import java.io.File;
@@ -85,6 +89,29 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
     private Button connectButton;
     private Button startButton;
     private Button stopButton;
+    private Button applyConfigButton;
+    private Button defaultsConfigButton;
+    private TextView configStatusView;
+    private final SeekBar[] axisThresholdBars = new SeekBar[3];
+    private final TextView[] axisThresholdLabels = new TextView[3];
+    private SeekBar impactThresholdBar;
+    private TextView impactThresholdLabel;
+    private SeekBar tiltThresholdBar;
+    private TextView tiltThresholdLabel;
+    private SeekBar baselineWindowBar;
+    private TextView baselineWindowLabel;
+    private SeekBar triggerSamplesBar;
+    private TextView triggerSamplesLabel;
+    private SeekBar rearmSamplesBar;
+    private TextView rearmSamplesLabel;
+    private SeekBar cooldownBar;
+    private TextView cooldownLabel;
+    private final Object configLock = new Object();
+    private volatile Config selectedConfig = Config.defaults();
+    private Config pendingConfig;
+    private volatile int activeConfigId;
+    private volatile boolean adaptiveV2Active;
+    private volatile String configState = "DEFAULT / not applied";
 
     private AndroidImuReader reader;
     private final ArrayBlockingQueue<ImuSample> sampleQueue =
@@ -188,12 +215,16 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         countersView.setTextSize(12);
         root.addView(countersView);
 
+        addTuningPanel(root);
+
         TextView footer = new TextView(this);
         footer.setTextSize(11);
-        footer.setText("Detailed CSV is stored in app-specific files/imu/. UI shows only link, transmitted batches, STM32 result and counters.");
+        footer.setText("Detailed CSV is stored in app-specific files/imu/. No live graph; STM32 returns event and timing diagnostics.");
         root.addView(footer);
 
-        setContentView(root);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(root);
+        setContentView(scroll);
     }
 
 
