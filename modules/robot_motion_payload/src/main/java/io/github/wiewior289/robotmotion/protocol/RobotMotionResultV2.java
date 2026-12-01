@@ -3,7 +3,7 @@ package io.github.wiewior289.robotmotion.protocol;
 /** Decoder for the additive adaptive-detector result message type 0x32. */
 public final class RobotMotionResultV2 {
     public static final int MESSAGE_TYPE = 0x32;
-    public static final int BODY_SIZE = 40;
+    public static final int BODY_SIZE = 44;
     public static final int EVENT_NONE = 0;
     public static final int EVENT_IMPACT = 1;
     public static final int EVENT_AXIS_DEVIATION = 2;
@@ -35,12 +35,13 @@ public final class RobotMotionResultV2 {
     public final int recordsRejected;
     public final int ledAction;
     public final int axisId;
+    public final int configId;
 
     private RobotMotionResultV2(int messageId, int inReplyToMessageId, int eventId,
             int detectorId, int eventType, int triggerSensorId, int resultFlags,
             int triggerSampleSequence, long triggerEventTimestampNs,
             int analysisDurationUs, int recordsReceived, int recordsUsed,
-            int recordsRejected, int ledAction, int axisId) {
+            int recordsRejected, int ledAction, int axisId, int configId) {
         this.messageId = messageId;
         this.inReplyToMessageId = inReplyToMessageId;
         this.eventId = eventId;
@@ -56,6 +57,7 @@ public final class RobotMotionResultV2 {
         this.recordsRejected = recordsRejected;
         this.ledAction = ledAction;
         this.axisId = axisId;
+        this.configId = configId;
     }
 
     public static RobotMotionResultV2 decode(byte[] payload) {
@@ -83,11 +85,12 @@ public final class RobotMotionResultV2 {
         int used = u16(payload, p); p += 2;
         int rejected = u16(payload, p); p += 2;
         int led = payload[p++] & 0xFF;
-        int axis = payload[p] & 0xFF;
+        int axis = payload[p++] & 0xFF;
+        int configId = i32(payload, p);
 
         if (detectorId != DETECTOR_ADAPTIVE_V2 || eventType > EVENT_TILT
                 || (flags & ~0x0003) != 0 || (flags & FLAG_DECISION_VALID) == 0
-                || received != used + rejected || led > LED_TRIPLE) {
+                || received != used + rejected || led > LED_TRIPLE || configId == 0) {
             throw new IllegalArgumentException("Invalid MOTION_RESULT_V2 field");
         }
         if (eventType == EVENT_NONE) {
@@ -120,7 +123,7 @@ public final class RobotMotionResultV2 {
 
         return new RobotMotionResultV2(messageId, inReply, eventId, detectorId,
                 eventType, sensorId, flags, sampleSeq, timestamp, analysisUs,
-                received, used, rejected, led, axis);
+                received, used, rejected, led, axis, configId);
     }
 
     public String describe() {
