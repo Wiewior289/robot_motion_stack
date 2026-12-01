@@ -746,56 +746,88 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
 
     private final class SessionLogger {
         private final File file;
-        private final File csvFile;
         private final BufferedWriter writer;
-        private long rows;
+
         SessionLogger(File file) throws Exception {
             this.file = file;
             File parent = file.getParentFile();
-            if (parent != null && !parent.exists() && !parent.mkdirs()) throw new IllegalStateException("mkdir failed");
-            this.csvFile = file;
+            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                throw new IllegalStateException("mkdir failed");
+            }
             this.writer = new BufferedWriter(new OutputStreamWriter(
                     new FileOutputStream(file, false), StandardCharsets.UTF_8));
             writer.write("kind,callback_ns,event_timestamp_ns,sensor_type,sample_sequence,raw_values,"
-                    + "message_id,czar_sequence,czar_status,payload_len,rtt_ns,stm32_processing_us,"
+                    + "app_message_id,czar_sequence,czar_status,payload_len,rtt_ns,stm32_processing_us,"
                     + "event_type,event_id,trigger_sensor_id,trigger_sample_sequence,"
                     + "trigger_event_timestamp_ns,analysis_duration_us,records_received,records_used,"
                     + "records_rejected,led_action,result_flags,detail");
             writer.newLine();
         }
-        synchronized void logImu(ImuSample s, int sampleSequence) {
-            write("IMU," + s.getCallbackTimestampNs() + "," + s.getEventTimestampNs()
-                    + "," + s.getSensorType() + "," + Integer.toUnsignedString(sampleSequence)
-                    + ",\"" + Arrays.toString(s.getValues()) + "\",,,,,,,,,,,,,,,,,,");
+
+        synchronized void logImu(ImuSample sample, int sampleSequence) {
+            write("IMU," + sample.getCallbackTimestampNs() + ","
+                    + sample.getEventTimestampNs() + "," + sample.getSensorType() + ","
+                    + Integer.toUnsignedString(sampleSequence) + ",\""
+                    + csv(Arrays.toString(sample.getValues())) + "\",,,,,,,,,,,,,,,,,,");
         }
-        synchronized void logTransaction(int messageId, TransactionOutcome o) {
-            if (o.result == null) {
-                write("TX_RESULT,,,,,," + messageId + ",,," +
-                        (o.response == null ? "" : o.response.payloadLength()) + ","
-                        + o.rttNs + "," + o.stm32ProcessingUs + ",,,,,,,,,,,,\"" + safe(o.error) + "\"");
+
+        synchronized void logTransaction(int messageId, int czarSequence, TransactionOutcome outcome) {
+            if (outcome.response == null) {
+                write("TX_ERROR,,,,,," + Integer.toUnsignedString(messageId) + ","
+                        + Integer.toUnsignedString(czarSequence) + ",,,,,,,,,,,,,,,\""
+                        + csv(outcome.error) + "\"");
                 return;
             }
-            MotionResult r = o.result;
-            write("MOTION_RESULT,,,,,," + messageId + ",," + CzarProtocol.STATUS_OK + ","
-                    + o.response.payloadLength() + "," + o.rttNs + "," + o.stm32ProcessingUs + ","
-                    + r.eventType + "," + Integer.toUnsignedString(r.eventId) + ","
-                    + r.triggerSensorId + "," + Integer.toUnsignedString(r.triggerSampleSequence) + ","
-                    + Long.toUnsignedString(r.triggerEventTimestampNs) + "," + r.analysisDurationUs + ","
-                    + r.recordsReceived + "," + r.recordsUsed + "," + r.recordsRejected + ","
-                    + r.ledAction + "," + r.resultFlags + ",\"OK\"");
+            if (outcome.result == null) {
+                write("STM32_STATUS,,,,,," + Integer.toUnsignedString(messageId) + ","
+                        + Integer.toUnsignedString(czarSequence) + "," + outcome.response.status + ","
+                        + outcome.response.payloadLength() + "," + outcome.rttNs + ","
+                        + outcome.stm32ProcessingUs + ",,,,,,,,,,,,\""
+                        + csv(outcome.error) + "\"");
+                return;
+            }
+            MotionResult result = outcome.result;
+            write("MOTION_RESULT,,,,,," + Integer.toUnsignedString(messageId) + ","
+                    + Integer.toUnsignedString(czarSequence) + "," + CzarProtocol.STATUS_OK + ","
+                    + outcome.response.payloadLength() + "," + outcome.rttNs + ","
+                    + outcome.stm32ProcessingUs + "," + result.eventType + ","
+                    + Integer.toUnsignedString(result.eventId) + "," + result.triggerSensorId + ","
+                    + Integer.toUnsignedString(result.triggerSampleSequence) + ","
+                    + Long.toUnsignedString(result.triggerEventTimestampNs) + ","
+                    + Integer.toUnsignedString(result.analysisDurationUs) + ","
+                    + result.recordsReceived + "," + result.recordsUsed + ","
+                    + result.recordsRejected + "," + result.ledAction + ","
+                    + result.resultFlags + ",\"OK\"");
         }
+
         synchronized void logText(String detail) {
-            write("LOG,,,,,,,,,,,,,,,,,,,,,,,\"" + safe(detail) + "\"");
+            write("LOG,,,,,,,,,,,,,,,,,,,,,,,\"" + csv(detail) + "\"");
         }
+
         private void write(String line) {
-            try { writer.write(line); writer.newLine(); rows++; }
-            catch (Exception e) { lastError = "CSV write: " + e; }
+            try {
+                writer.write(line);
+                writer.newLine();
+            } catch (Exception error) {
+                lastError = "CSV write: " + error;
+            }
         }
+
         synchronized void close() {
-            try { writer.flush(); writer.close(); } catch (Exception e) { lastError = "CSV close: " + e; }
+            try {
+                writer.flush();
+                writer.close();
+            } catch (Exception error) {
+                lastError = "CSV close: " + error;
+            }
         }
+
         File getFile() { return file; }
-        private String safe(String s) { return s == null ? "" : s.replace("\"", "\"\""); }
+
+        private String csv(String value) {
+            if (value == null) return "";
+            return value.replace("\"", "\"\"");
+        }
     }
 
     @Override protected void onDestroy() {
