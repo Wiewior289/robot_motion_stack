@@ -124,8 +124,8 @@ New firmware modules:
 
 - `Core/Inc/robot_motion_bench.h`, `Core/Src/robot_motion_bench.c`: bounded single-request
   dispatcher, synthetic threshold detector, CZAR status mapping and response payload.
-- `Core/Inc/robot_motion_led.h`, `Core/Src/robot_motion_led.c`: non-blocking PC13 active-low
-  single/double pulse state machine for the WeAct Blackpill board.
+- `Core/Inc/robot_motion_led.h`, `Core/Src/robot_motion_led.c`: non-blocking PB2 active-high
+  single/double/triple pulse state machine for the WeAct Blackpill V1.1 user LED.
 
 Bench detector starting parameters (not protocol fields): impact vector magnitude >= 25 m/s^2;
 impact re-arm <= 15 m/s^2; sustained positive/negative Z >= 14 m/s^2 for 60 ms; Z re-arm
@@ -178,8 +178,28 @@ cc -std=c99 -Wall -Wextra -Werror -pedantic \
 
 Expected output: `ROBOT MOTION CONFIG V1 tests: PASS`.
 
-Current scope note: CONFIG SET/GET transport and RAM storage are implemented as
-firmware infrastructure. The existing BENCH_THRESHOLD_V1 detector has not yet been
-converted to consume the per-axis/baseline/tilt settings; that is the next detector
-implementation task and must be completed before the Android controls are presented
-as active tuning controls.
+Runtime behavior:
+- BENCH_THRESHOLD_V1 remains the default after MCU startup and emits the frozen
+  MOTION_RESULT application message (type 0x02).
+- A valid CONFIG_SET activates BENCH_ADAPTIVE_V2 for the current CZAR SESSION_ID.
+  CONFIG_GET only reports the active configuration and does not activate V2.
+- A different CZAR SESSION_ID restores DEFAULT parameters, clears detector state
+  and returns to BENCH_THRESHOLD_V1. A physical cable disconnect without a new
+  session ID cannot be observed by this application layer.
+- BENCH_ADAPTIVE_V2 uses a rolling per-axis accelerometer baseline, residual thresholds,
+  vector impact threshold, trigger sample count, shared latch/rearm/cooldown and
+  Game Rotation Vector orientation change. The baseline is frozen while a candidate
+  exceeds the rearm band and is rebuilt after successful rearm.
+- V2 emits the separate MOTION_RESULT_V2 application message (type 0x32), with
+  generic event type and AXIS_ID. Frozen MOTION_RESULT V1 fields and enum values
+  remain unchanged.
+- Config commands use CONFIG_COMMAND 0x30 and CONFIG_RESPONSE 0x31. CZAR V1 framing,
+  CRC, sequence and response envelope are unchanged.
+- This remains a laboratory detector. Defaults and bounds are not calibrated mower
+  safety limits; hardware-mounted vibration and impact tests are still required.
+
+Additional modules:
+- `robot_motion_config_v1.h/.c`: temporary runtime configuration codec and validation.
+- `robot_motion_detector_v2.h/.c`: stateful adaptive baseline and orientation detector.
+- `robot_motion_result_v2.h/.c`: additive V2 result encoder; V1 codec stays frozen.
+- `robot_motion_led.c`: PB2 active-high LED feedback, one/two/three pulses for impact/X/Y/Z-axis class.
