@@ -179,7 +179,6 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
                                  RobotMotionBenchLedFn led_fn,
                                  void *context)
 {
-    RobotMotionImuBatch batch;
     RobotMotionResult motion_result;
     RobotMotionStatus decode_status;
     uint32_t detector_start;
@@ -200,7 +199,7 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
 
     decode_status = RobotMotion_DecodeImuBatch(bench->request_payload,
                                                 bench->request_payload_len,
-                                                &batch);
+                                                &bench->decoded_batch);
     if (decode_status == ROBOT_MOTION_STATUS_UNSUPPORTED_TYPE)
     {
         bench->request.status = CZAR_STATUS_UNSUPPORTED_TYPE;
@@ -219,7 +218,7 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
     }
 
     detector_start = clock_fn(context);
-    (void)detect_batch(bench, &batch, 0U, &motion_result);
+    (void)detect_batch(bench, &bench->decoded_batch, 0U, &motion_result);
     detector_end = clock_fn(context);
     motion_result.analysis_duration_us = detector_end - detector_start;
 

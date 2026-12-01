@@ -26,6 +26,7 @@ typedef uint8_t (*RobotMotionBenchLedFn)(void *context, uint8_t action);
 typedef struct
 {
     CzarRequest request;
+    RobotMotionImuBatch decoded_batch; /* Static BSS storage, not a large main-stack object. */
     uint8_t request_payload[CZAR_MAX_PAYLOAD_SIZE];
     uint16_t request_payload_len;
     uint32_t rx_timestamp_us;
