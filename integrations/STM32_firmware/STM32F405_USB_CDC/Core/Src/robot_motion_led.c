@@ -2,6 +2,7 @@
 
 #include "stm32f4xx_hal.h"
 #include "robot_motion_payload_v1.h"
+#define ROBOT_MOTION_LED_TRIPLE_PULSE_INTERNAL_INTERNAL 0x03U
 
 #define MOTION_LED_PORT GPIOB
 #define MOTION_LED_PIN GPIO_PIN_2
