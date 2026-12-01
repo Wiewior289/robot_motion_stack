@@ -138,7 +138,8 @@ public final class RobotMotionResultV2 {
         return "STM32 V2 " + event + " axis=" + axis + " LED=" + led
                 + " | records used/rejected=" + recordsUsed + "/" + recordsRejected
                 + " | analysis=" + analysisDurationUs + " us"
-                + " | trigger sample=" + Integer.toUnsignedString(triggerSampleSequence);
+                + " | trigger sample=" + Integer.toUnsignedString(triggerSampleSequence)
+                + " | config_id=" + Integer.toUnsignedString(configId);
     }
 
     private static int u16(byte[] b, int p) {
