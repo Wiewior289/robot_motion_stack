@@ -118,7 +118,6 @@ static uint8_t detect_batch(RobotMotionBench *bench,
             bench->next_event_id++;
             if (bench->next_event_id == 0U)
                 bench->next_event_id = 1U;
-    RobotMotionConfig_Defaults(&bench->config);
             result->trigger_sensor_id = trigger->sensor_id;
             result->trigger_sample_sequence = trigger->sample_sequence;
             result->trigger_event_timestamp_ns = trigger->event_timestamp_ns;
@@ -140,6 +139,7 @@ void RobotMotionBench_Init(RobotMotionBench *bench)
     (void)memset(bench, 0, sizeof(*bench));
     bench->next_message_id = 1U;
     bench->next_event_id = 1U;
+    RobotMotionConfig_Defaults(&bench->config);
 }
 
 uint8_t RobotMotionBench_Accept(RobotMotionBench *bench,
