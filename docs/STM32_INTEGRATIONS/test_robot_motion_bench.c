@@ -161,11 +161,172 @@ static void test_application_error_mapping(void)
     assert(RobotMotionBench_GetResponse(&b,&rr,&rp,&rl)==1U);
     assert(rr->status==CZAR_STATUS_PAYLOAD_ERROR && rp==NULL && rl==0U);
 }
+
+static void put_u16(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+}
+
+static void put_f32(uint8_t *p, float value)
+{
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    put_u32(p, bits);
+}
+
+static void make_config_set(uint8_t payload[ROBOT_MOTION_CONFIG_WIRE_SIZE])
+{
+    size_t o = 18U;
+    memset(payload, 0, ROBOT_MOTION_CONFIG_WIRE_SIZE);
+    payload[0] = ROBOT_MOTION_SCHEMA_VERSION;
+    payload[1] = ROBOT_MOTION_TYPE_CONFIG_COMMAND;
+    put_u16(payload + 4U, ROBOT_MOTION_CONFIG_BODY_SIZE);
+    put_u32(payload + 8U, 0x9001U);
+    payload[12U] = ROBOT_MOTION_CONFIG_CMD_SET;
+    put_u32(payload + 14U, 999U); /* Sender ID is ignored by STM32. */
+
+    put_f32(payload + o, 2.0f); o += 4U;
+    put_f32(payload + o, 2.0f); o += 4U;
+    put_f32(payload + o, 2.0f); o += 4U;
+    put_f32(payload + o, 0.5f); o += 4U;
+    put_f32(payload + o, 0.5f); o += 4U;
+    put_f32(payload + o, 0.5f); o += 4U;
+    put_f32(payload + o, 100.0f); o += 4U;
+    put_f32(payload + o, 50.0f); o += 4U;
+    put_f32(payload + o, 25.0f); o += 4U;
+    put_u16(payload + o, 10U); o += 2U;
+    put_u16(payload + o, 2U); o += 2U;
+    put_u16(payload + o, 2U); o += 2U;
+    put_u16(payload + o, 0U);
+}
+
+static void make_single_accel_batch(uint8_t payload[sizeof(imu_golden)],
+                                    uint32_t message_id,
+                                    uint32_t sample_sequence,
+                                    uint64_t timestamp_ns,
+                                    float x,
+                                    float y,
+                                    float z)
+{
+    memcpy(payload, imu_golden, sizeof(imu_golden));
+    put_u32(payload + 8U, message_id);
+    put_u64(payload + 16U, timestamp_ns);
+    put_u64(payload + 24U, timestamp_ns);
+    put_u32(payload + 48U, sample_sequence);
+    put_u64(payload + 52U, timestamp_ns);
+    put_f32(payload + 64U, x);
+    put_f32(payload + 68U, y);
+    put_f32(payload + 72U, z);
+    put_f32(payload + 76U, 0.0f);
+    put_f32(payload + 80U, 0.0f);
+    put_f32(payload + 84U, 0.0f);
+}
+
+static void test_config_set_v2_axis_detection_and_session_reset(void)
+{
+    RobotMotionBench bench;
+    CzarRequest request;
+    const CzarRequest *response_request;
+    const uint8_t *response_payload;
+    uint16_t response_len;
+    uint8_t config_payload[ROBOT_MOTION_CONFIG_WIRE_SIZE];
+    uint8_t imu_payload[sizeof(imu_golden)];
+    TestContext context = {{100U, 108U}, 0U, 0U, 1U};
+    uint32_t i;
+    uint64_t timestamp_ns;
+
+    RobotMotionBench_Init(&bench);
+    make_config_set(config_payload);
+    make_request(&request, config_payload, sizeof(config_payload));
+    request.session_id = 0x11112222U;
+    assert(RobotMotionBench_Accept(&bench, &request, 10U) == 1U);
+    assert(RobotMotionBench_Process(&bench, test_clock, test_led, &context) == 1U);
+    assert(bench.config_active == 1U);
+    assert(bench.config.config_id == 2U);
+    assert(RobotMotionBench_GetResponse(&bench, &response_request,
+                                        &response_payload, &response_len) == 1U);
+    assert(response_request->status == CZAR_STATUS_OK);
+    assert(response_len == ROBOT_MOTION_CONFIG_WIRE_SIZE);
+    assert(response_payload[1U] == ROBOT_MOTION_TYPE_CONFIG_RESPONSE);
+    assert(response_payload[14U] == 2U);
+    RobotMotionBench_Complete(&bench);
+
+    /* Warm up the 10-sample baseline at [0, 0, 9.8] m/s^2. */
+    for (i = 0U; i < 10U; i++)
+    {
+        timestamp_ns = 1000000000ULL + ((uint64_t)i * 10000000ULL);
+        make_single_accel_batch(imu_payload, 1U + i, i, timestamp_ns,
+                                0.0f, 0.0f, 9.8f);
+        make_request(&request, imu_payload, sizeof(imu_payload));
+        request.session_id = 0x11112222U;
+        assert(RobotMotionBench_Accept(&bench, &request, 20U + i) == 1U);
+        context.index = 0U;
+        assert(RobotMotionBench_Process(&bench, test_clock, test_led, &context) == 1U);
+        assert(RobotMotionBench_GetResponse(&bench, &response_request,
+                                            &response_payload, &response_len) == 1U);
+        assert(response_len == ROBOT_MOTION_RESULT_V2_WIRE_SIZE);
+        assert(response_payload[1U] == ROBOT_MOTION_TYPE_MOTION_RESULT_V2);
+        assert(response_payload[22U] == ROBOT_MOTION_V2_EVENT_NONE);
+        RobotMotionBench_Complete(&bench);
+    }
+
+    /* Two consecutive X residuals over the configured 2.0 m/s^2 threshold. */
+    for (i = 0U; i < 2U; i++)
+    {
+        timestamp_ns = 1100000000ULL + ((uint64_t)i * 10000000ULL);
+        make_single_accel_batch(imu_payload, 100U + i, 10U + i,
+                                timestamp_ns, 2.5f, 0.0f, 9.8f);
+        make_request(&request, imu_payload, sizeof(imu_payload));
+        request.session_id = 0x11112222U;
+        assert(RobotMotionBench_Accept(&bench, &request, 40U + i) == 1U);
+        context.index = 0U;
+        context.led_action = 0U;
+        assert(RobotMotionBench_Process(&bench, test_clock, test_led, &context) == 1U);
+        assert(RobotMotionBench_GetResponse(&bench, &response_request,
+                                            &response_payload, &response_len) == 1U);
+        assert(response_len == ROBOT_MOTION_RESULT_V2_WIRE_SIZE);
+        assert(response_payload[1U] == ROBOT_MOTION_TYPE_MOTION_RESULT_V2);
+        if (i == 0U)
+        {
+            assert(response_payload[22U] == ROBOT_MOTION_V2_EVENT_NONE);
+        }
+        else
+        {
+            assert(response_payload[22U] == ROBOT_MOTION_V2_EVENT_AXIS_DEVIATION);
+            assert(response_payload[51U] == ROBOT_MOTION_V2_AXIS_X);
+            assert(response_payload[50U] == ROBOT_MOTION_V2_LED_SINGLE);
+            assert(context.led_action == ROBOT_MOTION_V2_LED_SINGLE);
+        }
+        RobotMotionBench_Complete(&bench);
+    }
+
+    /* A fresh CZAR session restores DEFAULT and disables adaptive V2. */
+    memset(config_payload, 0, sizeof(config_payload));
+    config_payload[0] = ROBOT_MOTION_SCHEMA_VERSION;
+    config_payload[1] = ROBOT_MOTION_TYPE_CONFIG_COMMAND;
+    put_u16(config_payload + 4U, ROBOT_MOTION_CONFIG_BODY_SIZE);
+    put_u32(config_payload + 8U, 0x9002U);
+    config_payload[12U] = ROBOT_MOTION_CONFIG_CMD_GET;
+    make_request(&request, config_payload, sizeof(config_payload));
+    request.session_id = 0x33334444U;
+    assert(RobotMotionBench_Accept(&bench, &request, 100U) == 1U);
+    assert(bench.config_active == 0U);
+    assert(bench.config.config_id == 1U);
+    assert(RobotMotionBench_Process(&bench, test_clock, test_led, &context) == 1U);
+    assert(RobotMotionBench_GetResponse(&bench, &response_request,
+                                        &response_payload, &response_len) == 1U);
+    assert(response_payload[1U] == ROBOT_MOTION_TYPE_CONFIG_RESPONSE);
+    assert(response_payload[14U] == 1U);
+    RobotMotionBench_Complete(&bench);
+}
+
 int main(void)
 {
     test_impact_response_and_payload_copy();
     test_none_when_led_busy_and_lift_persistence();
     test_application_error_mapping();
+    test_config_set_v2_axis_detection_and_session_reset();
     puts("ROBOT MOTION bench dispatcher tests: PASS");
     return 0;
 }
