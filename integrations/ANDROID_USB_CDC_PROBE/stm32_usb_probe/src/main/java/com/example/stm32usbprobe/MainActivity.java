@@ -326,10 +326,10 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         float[] thresholds = new float[3];
         float[] rearm = new float[3];
         for (int i = 0; i < 3; i++) {
-            thresholds[i] = axisThresholdBars[i].getProgress() / 10.0f + 0.1f;
+            thresholds[i] = (axisThresholdBars[i].getProgress() + 1) / 10.0f;
             rearm[i] = thresholds[i] * 0.5f;
         }
-        float impact = impactThresholdBar.getProgress() / 10.0f + 2.0f;
+        float impact = (impactThresholdBar.getProgress() + 20) / 10.0f;
         return new Config(selectedConfig.configId, thresholds, rearm,
                 impact, impact * 0.5f,
                 tiltThresholdBar.getProgress() + 5.0f,
@@ -603,6 +603,11 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         sequence.set(0);
         appMessageId = 0L;
         sensorSequenceAccel = sensorSequenceGyro = sensorSequenceGame = 0L;
+        activeConfigId = 0;
+        adaptiveV2Active = false;
+        synchronized (configLock) {
+            pendingConfig = selectedConfig;
+        }
 
         int registered;
         try {
@@ -624,7 +629,11 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         }
         stopButton.setEnabled(true);
         startButton.setEnabled(false);
-        txExecutor.execute(this::batchWorker);
+        applyConfigButton.setEnabled(true);
+        txExecutor.execute(() -> {
+            initializeConfigSession();
+            batchWorker();
+        });
         lastError = "None";
         refreshStatus();
     }
@@ -647,12 +656,74 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         refreshStatus();
     }
 
+    private void initializeConfigSession() {
+        TransactionOutcome get = executeConfigCommand(
+                RobotMotionConfigV1.encodeGet(nextApplicationMessageId()),
+                RobotMotionConfigV1.CMD_GET);
+        if (!get.ok || get.configResponse == null || !get.configResponse.isOk()) {
+            configState = "GET failed: " + get.error;
+            updateConfigUi("STM32 config GET failed: " + get.error);
+            return;
+        }
+
+        RobotMotionConfigV1.Config defaults = get.configResponse.config;
+        activeConfigId = defaults.configId;
+        setControls(defaults);
+        Config desired = selectedConfig;
+        TransactionOutcome set = executeConfigCommand(
+                RobotMotionConfigV1.encodeSet(nextApplicationMessageId(), desired),
+                RobotMotionConfigV1.CMD_SET);
+        if (!set.ok || set.configResponse == null || !set.configResponse.isOk()) {
+            configState = "SET failed: " + set.error;
+            updateConfigUi("STM32 DEFAULT loaded; SET failed: " + set.error);
+            return;
+        }
+
+        activeConfigId = set.configResponse.config.configId;
+        adaptiveV2Active = true;
+        configState = "V2 active / config_id=" + activeConfigId;
+        selectedConfig = set.configResponse.config;
+        updateConfigUi(configState + " (temporary RAM)");
+        SessionLogger current = logger;
+        if (current != null) current.logText("CONFIG_SET_ACK;config_id="
+                + Integer.toUnsignedString(activeConfigId));
+    }
+
+    private boolean drainPendingConfig() {
+        Config config = takePendingConfig();
+        if (config == null) return true;
+        byte[] payload = RobotMotionConfigV1.encodeSet(
+                nextApplicationMessageId(), config);
+        TransactionOutcome outcome = executeConfigCommand(payload, RobotMotionConfigV1.CMD_SET);
+        if (!outcome.ok || outcome.configResponse == null || !outcome.configResponse.isOk()) {
+            configState = "CONFIG SET rejected: " + outcome.error;
+            updateConfigUi(configState);
+            SessionLogger current = logger;
+            if (current != null) current.logText(configState);
+            return false;
+        }
+
+        activeConfigId = outcome.configResponse.config.configId;
+        selectedConfig = outcome.configResponse.config;
+        adaptiveV2Active = true;
+        configState = "V2 active / config_id=" + activeConfigId;
+        updateConfigUi(configState);
+        SessionLogger current = logger;
+        if (current != null) current.logText("CONFIG_SET_ACK;config_id="
+                + Integer.toUnsignedString(activeConfigId));
+        return true;
+    }
+
     private void batchWorker() {
         while (captureRunning.get() || !sampleQueue.isEmpty()) {
             try {
+                drainPendingConfig();
                 int queueSizeBefore = sampleQueue.size();
                 ImuSample first = sampleQueue.poll(100, TimeUnit.MILLISECONDS);
-                if (first == null) continue;
+                if (first == null) {
+                    drainPendingConfig();
+                    continue;
+                }
 
                 // Collection uses the local monotonic clock, never the sensor event timestamp.
                 // Sensor timestamps may be stale after a blocked USB transaction.
@@ -904,6 +975,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             runOnUiThread(() -> {
                 startButton.setEnabled(connection != null && bulkOut != null);
                 stopButton.setEnabled(false);
+                applyConfigButton.setEnabled(false);
             });
             refreshStatus();
         });
@@ -917,6 +989,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                 + " | CZAR TX completed: " + czarTxFrames.get()
                 + " | RX matched: " + czarRxMatched.get()
                 + "\nMOTION_RESULT decoded: " + motionResultDecoded.get()
+                + " | Adaptive V2: " + adaptiveV2Active + " config_id=" + activeConfigId
                 + " | IMU records sent: " + imuRecordsSent.get()
                 + " | CZAR RX frames: " + czarRxFrames.get()
                 + "\nSamples: " + sensorSamples.get()
