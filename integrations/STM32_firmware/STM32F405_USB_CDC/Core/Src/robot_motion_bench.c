@@ -118,6 +118,7 @@ static uint8_t detect_batch(RobotMotionBench *bench,
             bench->next_event_id++;
             if (bench->next_event_id == 0U)
                 bench->next_event_id = 1U;
+    RobotMotionConfig_Defaults(&bench->config);
             result->trigger_sensor_id = trigger->sensor_id;
             result->trigger_sample_sequence = trigger->sample_sequence;
             result->trigger_event_timestamp_ns = trigger->event_timestamp_ns;
@@ -193,6 +194,68 @@ uint8_t RobotMotionBench_Process(RobotMotionBench *bench,
     if (bench->request.status != CZAR_STATUS_OK)
     {
         bench->response_payload_len = 0U;
+        bench->processed = 1U;
+        return 1U;
+    }
+
+    if ((bench->request_payload_len >= 2U) &&
+        (bench->request_payload[0] == ROBOT_MOTION_SCHEMA_VERSION) &&
+        (bench->request_payload[1] == ROBOT_MOTION_TYPE_CONFIG_COMMAND))
+    {
+        RobotMotionConfigMessage command;
+        size_t config_length = 0U;
+
+        decode_status = RobotMotionConfig_DecodeCommand(bench->request_payload,
+                                                         bench->request_payload_len,
+                                                         &command);
+        if (decode_status != ROBOT_MOTION_STATUS_OK)
+        {
+            bench->request.status = CZAR_STATUS_PAYLOAD_ERROR;
+            bench->application_decode_errors++;
+            bench->response_payload_len = 0U;
+            bench->processed = 1U;
+            return 1U;
+        }
+
+        if (command.status == ROBOT_MOTION_CONFIG_STATUS_OK)
+        {
+            if (command.command == ROBOT_MOTION_CONFIG_CMD_SET)
+            {
+                command.config.config_id = bench->config.config_id + 1U;
+                if (command.config.config_id == 0U)
+                    command.config.config_id = 1U;
+                bench->config = command.config;
+                bench->config_updates++;
+            }
+            else if (command.command != ROBOT_MOTION_CONFIG_CMD_GET)
+            {
+                command.status = ROBOT_MOTION_CONFIG_STATUS_BAD_COMMAND;
+            }
+        }
+
+        if (command.status != ROBOT_MOTION_CONFIG_STATUS_OK)
+            bench->config_rejections++;
+
+        if (RobotMotionConfig_EncodeResponse(bench->next_message_id++,
+                                             command.command,
+                                             command.status,
+                                             (command.status == ROBOT_MOTION_CONFIG_STATUS_OK) ?
+                                                 &bench->config : NULL,
+                                             bench->response_payload,
+                                             sizeof(bench->response_payload),
+                                             &config_length) != ROBOT_MOTION_STATUS_OK)
+        {
+            bench->request.status = CZAR_STATUS_PAYLOAD_ERROR;
+            bench->response_payload_len = 0U;
+            bench->application_decode_errors++;
+        }
+        else
+        {
+            if (bench->next_message_id == 0U)
+                bench->next_message_id = 1U;
+            bench->request.status = CZAR_STATUS_OK;
+            bench->response_payload_len = (uint16_t)config_length;
+        }
         bench->processed = 1U;
         return 1U;
     }
