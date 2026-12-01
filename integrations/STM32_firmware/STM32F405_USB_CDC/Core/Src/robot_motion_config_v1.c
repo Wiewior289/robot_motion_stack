@@ -77,6 +77,7 @@ uint8_t RobotMotionConfig_Validate(const RobotMotionConfig *c)
         if ((finite_positive(c->axis_threshold_mps2[i]) == 0U) ||
             (c->axis_threshold_mps2[i] > 100.0f) ||
             (finite_float(c->axis_rearm_mps2[i]) == 0U) ||
+            (finite_float(c->axis_rearm_mps2[i]) == 0U) ||
             (c->axis_rearm_mps2[i] < 0.0f) ||
             (c->axis_rearm_mps2[i] >= c->axis_threshold_mps2[i]))
             return 0U;
