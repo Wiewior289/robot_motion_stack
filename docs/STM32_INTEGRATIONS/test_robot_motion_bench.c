@@ -268,6 +268,7 @@ static void test_config_set_v2_axis_detection_and_session_reset(void)
         assert(response_len == ROBOT_MOTION_RESULT_V2_WIRE_SIZE);
         assert(response_payload[1U] == ROBOT_MOTION_TYPE_MOTION_RESULT_V2);
         assert(response_payload[22U] == ROBOT_MOTION_V2_EVENT_NONE);
+        assert(response_payload[52U] == 2U);
         RobotMotionBench_Complete(&bench);
     }
 
@@ -295,6 +296,7 @@ static void test_config_set_v2_axis_detection_and_session_reset(void)
         {
             assert(response_payload[22U] == ROBOT_MOTION_V2_EVENT_AXIS_DEVIATION);
             assert(response_payload[51U] == ROBOT_MOTION_V2_AXIS_X);
+            assert(response_payload[52U] == 2U);
             assert(response_payload[50U] == ROBOT_MOTION_V2_LED_SINGLE);
             assert(context.led_action == ROBOT_MOTION_V2_LED_SINGLE);
         }
