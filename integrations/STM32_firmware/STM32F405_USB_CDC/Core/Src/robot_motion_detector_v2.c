@@ -96,7 +96,7 @@ static uint16_t process_rotation_vector(RobotMotionDetectorV2 *d,
     {
         d->tilt_active = 0U;
         clear_candidates(d);
-        return ROBOT_MOTION_EVENT_NONE;
+        return ROBOT_MOTION_V2_EVENT_NONE;
     }
 
     for (i = 0U; i < 4U; i++)
@@ -108,7 +108,7 @@ static uint16_t process_rotation_vector(RobotMotionDetectorV2 *d,
     {
         d->tilt_active = 0U;
         clear_candidates(d);
-        return ROBOT_MOTION_EVENT_NONE;
+        return ROBOT_MOTION_V2_EVENT_NONE;
     }
 
     if (d->reference_quaternion_valid == 0U)
@@ -117,7 +117,7 @@ static uint16_t process_rotation_vector(RobotMotionDetectorV2 *d,
             d->reference_quaternion[i] = q[i];
         d->reference_quaternion_valid = 1U;
         d->tilt_active = 0U;
-        return ROBOT_MOTION_EVENT_NONE;
+        return ROBOT_MOTION_V2_EVENT_NONE;
     }
 
     dot = (q[0] * d->reference_quaternion[0]) +
@@ -172,7 +172,7 @@ static uint16_t process_rotation_vector(RobotMotionDetectorV2 *d,
 
     if (d->detector_latched != 0U)
     {
-        return ROBOT_MOTION_EVENT_NONE;
+        return ROBOT_MOTION_V2_EVENT_NONE;
     }
 
     if (d->tilt_active == 0U)
@@ -180,7 +180,7 @@ static uint16_t process_rotation_vector(RobotMotionDetectorV2 *d,
         d->tilt_trigger_count[0] = 0U;
         d->tilt_trigger_count[1] = 0U;
         d->tilt_trigger_count[2] = 0U;
-        return ROBOT_MOTION_EVENT_NONE;
+        return ROBOT_MOTION_V2_EVENT_NONE;
     }
 
     axis_metric[0] = abs_f(qd[0]);
@@ -200,7 +200,7 @@ static uint16_t process_rotation_vector(RobotMotionDetectorV2 *d,
         *axis_id = (uint8_t)(ROBOT_MOTION_V2_AXIS_X + dominant);
         return ROBOT_MOTION_V2_EVENT_TILT;
     }
-    return ROBOT_MOTION_EVENT_NONE;
+    return ROBOT_MOTION_V2_EVENT_NONE;
 }
 
 static uint16_t process_accelerometer(RobotMotionDetectorV2 *d,
@@ -221,7 +221,7 @@ static uint16_t process_accelerometer(RobotMotionDetectorV2 *d,
     uint64_t timestamp_ns = r->event_timestamp_ns;
 
     if ((r->value_count < 3U) || (r->has_nonfinite_value != 0U))
-        return ROBOT_MOTION_EVENT_NONE;
+        return ROBOT_MOTION_V2_EVENT_NONE;
 
     for (i = 0U; i < 3U; i++)
     {
@@ -235,7 +235,7 @@ static uint16_t process_accelerometer(RobotMotionDetectorV2 *d,
     if (d->history_count < config->baseline_window_samples)
     {
         push_history(d, sample, config->baseline_window_samples);
-        return ROBOT_MOTION_EVENT_NONE;
+        return ROBOT_MOTION_V2_EVENT_NONE;
     }
 
     calculate_baseline(d, baseline);
@@ -281,7 +281,7 @@ static uint16_t process_accelerometer(RobotMotionDetectorV2 *d,
             clear_candidates(d);
             push_history(d, sample, config->baseline_window_samples);
         }
-        return ROBOT_MOTION_EVENT_NONE;
+        return ROBOT_MOTION_V2_EVENT_NONE;
     }
 
     for (i = 0U; i < 3U; i++)
@@ -333,7 +333,7 @@ static uint16_t process_accelerometer(RobotMotionDetectorV2 *d,
     if (candidate == 0U)
         push_history(d, sample, config->baseline_window_samples);
 
-    return ROBOT_MOTION_EVENT_NONE;
+    return ROBOT_MOTION_V2_EVENT_NONE;
 }
 
 void RobotMotionDetectorV2_ProcessBatch(RobotMotionDetectorV2 *d,
@@ -378,7 +378,7 @@ void RobotMotionDetectorV2_ProcessBatch(RobotMotionDetectorV2 *d,
             }
             result->records_used++;
             event_type = process_rotation_vector(d, config, r, &axis_id);
-            if ((event_type != ROBOT_MOTION_EVENT_NONE) &&
+            if ((event_type != ROBOT_MOTION_V2_EVENT_NONE) &&
                 (d->detector_latched == 0U))
                 latch_event(d, config, r->event_timestamp_ns);
         }
@@ -388,7 +388,7 @@ void RobotMotionDetectorV2_ProcessBatch(RobotMotionDetectorV2 *d,
             continue;
         }
 
-        if ((event_type != ROBOT_MOTION_EVENT_NONE) &&
+        if ((event_type != ROBOT_MOTION_V2_EVENT_NONE) &&
             (r->event_timestamp_ns != 0U) &&
             (result->event_type == ROBOT_MOTION_V2_EVENT_NONE))
         {
