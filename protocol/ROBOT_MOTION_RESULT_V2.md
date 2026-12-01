@@ -11,8 +11,7 @@ MOTION_RESULT (type 0x02).
 | MOTION_RESULT_V2 | 0x32 | STM32 -> Android |
 
 The common 12-byte application header is unchanged. The body is exactly 44 bytes.
-All integers are little-endian. The final body byte is AXIS_ID; unlike V1, it is
-not reserved in this new message type.
+All integers are little-endian. AXIS_ID is followed by CONFIG_ID; both fields belong only to this additive V2 message.
 
 ## Body layout
 
