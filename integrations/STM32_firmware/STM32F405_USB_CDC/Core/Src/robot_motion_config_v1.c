@@ -38,9 +38,16 @@ static void wr_f32(uint8_t *p, float v)
     (void)memcpy(&bits, &v, sizeof(bits));
     wr32(p, bits);
 }
+static uint8_t finite_float(float v)
+{
+    uint32_t bits;
+    (void)memcpy(&bits, &v, sizeof(bits));
+    return ((bits & 0x7F800000UL) != 0x7F800000UL) ? 1U : 0U;
+}
+
 static uint8_t finite_positive(float v)
 {
-    return ((v > 0.0f) && (v <= 1000.0f)) ? 1U : 0U;
+    return ((finite_float(v) != 0U) && (v > 0.0f) && (v <= 1000.0f)) ? 1U : 0U;
 }
 void RobotMotionConfig_Defaults(RobotMotionConfig *c)
 {
@@ -69,14 +76,17 @@ uint8_t RobotMotionConfig_Validate(const RobotMotionConfig *c)
     {
         if ((finite_positive(c->axis_threshold_mps2[i]) == 0U) ||
             (c->axis_threshold_mps2[i] > 100.0f) ||
+            (finite_float(c->axis_rearm_mps2[i]) == 0U) ||
             (c->axis_rearm_mps2[i] < 0.0f) ||
             (c->axis_rearm_mps2[i] >= c->axis_threshold_mps2[i]))
             return 0U;
     }
     if ((finite_positive(c->impact_threshold_mps2) == 0U) ||
         (c->impact_threshold_mps2 > 150.0f) ||
+        (finite_float(c->impact_rearm_mps2) == 0U) ||
         (c->impact_rearm_mps2 < 0.0f) ||
         (c->impact_rearm_mps2 >= c->impact_threshold_mps2) ||
+        (finite_float(c->tilt_threshold_deg) == 0U) ||
         (c->tilt_threshold_deg < 1.0f) || (c->tilt_threshold_deg > 180.0f) ||
         (c->baseline_window_samples < 3U) || (c->baseline_window_samples > 64U) ||
         (c->trigger_samples == 0U) || (c->trigger_samples > 20U) ||
