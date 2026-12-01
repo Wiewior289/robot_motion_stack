@@ -30,7 +30,8 @@ public class RobotMotionResultV2Test {
         put16(p, b, 2); b += 2;
         put16(p, b, 6); b += 2;
         p[b++] = (byte) led;
-        p[b] = (byte) axisId;
+        p[b++] = (byte) axisId;
+        put32(p, b, 321);
         return p;
     }
 
