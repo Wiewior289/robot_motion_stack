@@ -638,9 +638,6 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         sensorSequenceAccel = sensorSequenceGyro = sensorSequenceGame = 0L;
         activeConfigId = 0;
         adaptiveV2Active = false;
-        synchronized (configLock) {
-            pendingConfig = selectedConfig;
-        }
 
         int registered;
         try {
