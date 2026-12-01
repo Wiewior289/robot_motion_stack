@@ -509,9 +509,10 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         ImuBatch batch = new ImuBatch(messageId, streamId, first, last,
                 overwriteTotal, (int) txQueueDrops.get(), records);
         byte[] appPayload = RobotMotionPayloadV1.encodeImuBatch(batch);
+        int czarSeq = sequence.get();
         TransactionOutcome outcome = executeCzar(appPayload);
         SessionLogger current = logger;
-        if (current != null) current.logTransaction(messageId, outcome);
+        if (current != null) current.logTransaction(messageId, czarSeq, outcome);
         if (outcome.result != null) {
             motionResultsReceived.incrementAndGet();
             lastResult = describeResult(outcome.result);
