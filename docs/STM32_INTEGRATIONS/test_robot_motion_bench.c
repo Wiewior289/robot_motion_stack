@@ -53,6 +53,8 @@ static void test_impact_response_and_payload_copy(void)
     uint8_t payload[sizeof(imu_golden)];
     RobotMotionResult result;
     uint32_t response_message_id;
+    uint8_t czar_response[CZAR_RESPONSE_MAX_FRAME_SIZE];
+    size_t czar_response_len;
     TestContext context={{1000U,1007U},0U,0U,1U};
 
     memcpy(payload,imu_golden,sizeof(payload));
@@ -68,6 +70,16 @@ static void test_impact_response_and_payload_copy(void)
     assert(response_request->status==CZAR_STATUS_OK);
     assert(response_request->session_id==0x12345678UL && response_request->sequence==77U);
     assert(response_payload!=NULL && response_len==52U);
+    assert(response_len != sizeof(imu_golden));
+    czar_response_len = Czar_BuildResponse(czar_response, sizeof(czar_response),
+                                           response_request, 900U, 1200U,
+                                           response_payload, response_len);
+    assert(czar_response_len == CZAR_RESPONSE_HEADER_SIZE + 52U + CZAR_CRC_SIZE);
+    assert(czar_response[5U] == CZAR_TYPE_RESPONSE);
+    assert(czar_response[24U] == CZAR_STATUS_OK);
+    assert(czar_response[14U] == 52U && czar_response[15U] == 0U);
+    assert(memcmp(czar_response + CZAR_RESPONSE_HEADER_SIZE,
+                  response_payload, response_len) == 0);
     assert(RobotMotion_DecodeMotionResult(response_payload,response_len,
                                           &response_message_id,&result)==ROBOT_MOTION_STATUS_OK);
     assert(response_message_id==1U);
