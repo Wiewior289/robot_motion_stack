@@ -54,6 +54,7 @@ public class RobotMotionResultV2Test {
         assertEquals(RobotMotionResultV2.AXIS_X, r.axisId);
         assertEquals(RobotMotionResultV2.LED_SINGLE, r.ledAction);
         assertEquals(8, r.analysisDurationUs);
+        assertEquals(321, r.configId);
     }
 
     @Test
