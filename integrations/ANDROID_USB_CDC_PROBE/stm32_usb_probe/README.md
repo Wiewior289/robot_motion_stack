@@ -1,6 +1,6 @@
 # STM32 USB Probe
 
-Generic Android USB Host diagnostic and CZAR V1 protocol benchmark for the STM32 robot-controller link. This remains a standalone diagnostic integration and is not yet coupled to the IMU capture application.
+Android USB Host diagnostic and IMU streaming application for the STM32 robot-controller link. It captures Exynos IMU samples, sends bounded batches over CZAR V1, negotiates temporary detector configuration, and records STM32 V1/V2 results and timing to CSV.
 
 ## Scope
 
@@ -30,6 +30,47 @@ sending another request into an uncertain stream.
 
 The application-level IMU_BATCH and MOTION_RESULT format is defined separately in
 [protocol/ROBOT_MOTION_PAYLOAD_V1.md](../../../protocol/ROBOT_MOTION_PAYLOAD_V1.md).
+
+
+## IMU capture and adaptive detector tuning
+
+The app captures:
+- Accelerometer uncalibrated at 100 Hz request period.
+- Gyroscope uncalibrated at 100 Hz request period.
+- Game Rotation Vector at 50 Hz request period.
+
+Sensor callbacks only enqueue samples. A single TX worker owns all USB writes and
+keeps stop-and-wait ordering; configuration commands are inserted between IMU
+batches, never from a second USB writer.
+
+When a capture session starts, Android creates a fresh CZAR SESSION_ID and performs:
+1. `CONFIG_GET` (application type `0x30`) to read STM32 defaults/current config.
+2. `CONFIG_SET` (application type `0x30`) to apply the selected test values and
+   activate `BENCH_ADAPTIVE_V2`.
+3. IMU_BATCH streaming begins only after the SET response is validated.
+
+The tuning panel controls axis X/Y/Z residual thresholds, vector impact threshold,
+tilt angle, baseline window, trigger confirmation samples, rearm stability samples,
+and cooldown. Axis and impact rearm thresholds are currently set to 50% of their
+corresponding activation thresholds by the Android UI. The STM32 validates all values
+and returns the accepted `config_id`. Values are RAM-only; a new CZAR SESSION_ID
+or MCU reset restores firmware defaults. A cable removal alone cannot be detected
+as a new application session until Android reconnects and starts a fresh session.
+
+Before a valid SET, firmware uses the frozen `MOTION_RESULT` V1 detector. After SET,
+it uses the additive `MOTION_RESULT_V2` payload (`0x32`) with explicit `axis_id`.
+The original CZAR V1 frame and frozen Robot Motion V1 payload remain unchanged.
+
+The CSV contains `MOTION_RESULT` and `MOTION_RESULT_V2` rows, plus CONFIG GET/SET
+acknowledgements in `LOG` detail rows. V2 detail includes `axis_id`, `detector_id`
+and `config_id`. There is no live graph; the app displays the latest event and
+transport counters. The offline `info/motion_analyzer.py` exactly replays V1 batches
+and reports V2 event/axis/config metadata separately; V2 replay is intentionally
+not claimed until the full configuration history is represented in the CSV.
+
+This is a bench tuning tool, not a calibrated mower safety detector. Thresholds must
+be tested against the actual sensor mounting and machine vibration before any safety
+action is connected.
 
 ## Build and test
 
