@@ -659,13 +659,17 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         }
         stopButton.setEnabled(true);
         startButton.setEnabled(false);
-        applyConfigButton.setEnabled(true);
+        applyConfigButton.setEnabled(false);
         txExecutor.execute(() -> {
             if (initializeConfigSession()) {
                 batchWorker();
             } else {
                 captureRunning.set(false);
                 reader.stop();
+                sampleQueue.clear();
+                SessionLogger failed = logger;
+                logger = null;
+                if (failed != null) failed.close();
                 runOnUiThread(() -> {
                     startButton.setEnabled(connection != null && bulkOut != null);
                     stopButton.setEnabled(false);
@@ -725,6 +729,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         configState = "V2 active / config_id=" + activeConfigId;
         selectedConfig = set.configResponse.config;
         updateConfigUi(configState + " (temporary RAM)");
+        runOnUiThread(() -> applyConfigButton.setEnabled(captureRunning.get()));
         SessionLogger current = logger;
         if (current != null) current.logText("CONFIG_SET_ACK;config_id="
                 + Integer.toUnsignedString(activeConfigId));
@@ -1104,7 +1109,8 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             if (startButton != null) startButton.setEnabled(!captureRunning.get()
                     && connection != null && bulkOut != null);
             if (stopButton != null) stopButton.setEnabled(captureRunning.get());
-            if (applyConfigButton != null) applyConfigButton.setEnabled(captureRunning.get());
+            if (applyConfigButton != null) applyConfigButton.setEnabled(
+                    captureRunning.get() && adaptiveV2Active);
         });
     }
 
