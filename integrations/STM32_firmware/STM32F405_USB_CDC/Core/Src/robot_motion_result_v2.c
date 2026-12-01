@@ -41,7 +41,7 @@ static RobotMotionStatus validate(const RobotMotionResultV2 *r)
 {
     uint8_t led;
     if (r == NULL) return ROBOT_MOTION_STATUS_BAD_ARGUMENT;
-    if (r->detector_id != ROBOT_MOTION_DETECTOR_ADAPTIVE_V2)
+    if ((r->detector_id != ROBOT_MOTION_DETECTOR_ADAPTIVE_V2) || (r->config_id == 0U))
         return ROBOT_MOTION_STATUS_BAD_RESULT;
     if (r->event_type > ROBOT_MOTION_V2_EVENT_TILT)
         return ROBOT_MOTION_STATUS_BAD_RESULT;
@@ -127,6 +127,7 @@ RobotMotionStatus RobotMotionV2_EncodeResult(uint32_t message_id,
     wr16(b + 36U, r->records_rejected);
     b[38U] = r->led_action;
     b[39U] = r->axis_id;
+    wr32(b + 40U, r->config_id);
     *out_length = ROBOT_MOTION_RESULT_V2_WIRE_SIZE;
     return ROBOT_MOTION_STATUS_OK;
 }
