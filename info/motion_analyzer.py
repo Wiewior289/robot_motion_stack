@@ -46,9 +46,9 @@ def collect_batches(df):
     for row in df.itertuples(index=False):
         if row.kind == "IMU":
             current.append(row._asdict())
-        elif row.kind == "MOTION_RESULT":
+        elif row.kind in ("MOTION_RESULT", "MOTION_RESULT_V2"):
             seq = int(row.czar_sequence) if pd.notna(row.czar_sequence) else len(batches)
-            batches.append({"sequence": seq, "records": current, "result": row._asdict(), "diag": None})
+            batches.append({"sequence": seq, "records": current, "result": row._asdict(), "result_kind": row.kind, "diag": None})
             current = []
         elif row.kind == "BATCH_DIAG" and batches:
             batches[-1]["diag"] = row._asdict()
@@ -113,11 +113,55 @@ def simulate_firmware(batches, impact_on=25.0, impact_rearm=15.0,
                     lift_latched = True
 
         real = batch["result"]
+        if batch.get("result_kind") == "MOTION_RESULT_V2":
+            detail = str(real.get("detail") or "")
+            axis_id = None
+            config_id = None
+            for token in detail.split(";"):
+                if token.startswith("axis_id="):
+                    try:
+                        axis_id = int(token.split("=", 1)[1])
+                    except ValueError:
+                        pass
+                elif token.startswith("config_id="):
+                    try:
+                        config_id = int(token.split("=", 1)[1])
+                    except ValueError:
+                        pass
+            replay.append({
+                "czar_sequence": batch["sequence"],
+                "detector_version": "V2",
+                "replay_supported": False,
+                "replay_event_type": np.nan,
+                "replay_trigger_sample_sequence": np.nan,
+                "replay_trigger_event_timestamp_ns": np.nan,
+                "stm32_event_type": int(real.get("event_type") or 0),
+                "stm32_axis_id": axis_id,
+                "stm32_config_id": config_id,
+                "stm32_trigger_sample_sequence": int(real.get("trigger_sample_sequence") or 0),
+                "stm32_trigger_event_timestamp_ns": int(real.get("trigger_event_timestamp_ns") or 0),
+                "replay_matches_stm32": np.nan,
+                "records_received_replay": len(records),
+                "records_used_replay": used,
+                "records_rejected_replay": rejected,
+                "records_used_stm32": int(real.get("records_used") or 0),
+                "records_rejected_stm32": int(real.get("records_rejected") or 0),
+                "impact_latched_after_batch": np.nan,
+                "lift_latched_after_batch": np.nan,
+                "lift_direction_after_batch": np.nan,
+                "lift_since_ns_after_batch": np.nan,
+            })
+            continue
+
         real_type = int(real.get("event_type") or 0)
         real_trigger_seq = int(real.get("trigger_sample_sequence") or 0)
         real_trigger_ts = int(real.get("trigger_event_timestamp_ns") or 0)
         replay.append({
             "czar_sequence": batch["sequence"],
+            "detector_version": "V1",
+            "replay_supported": True,
+            "stm32_axis_id": 0,
+            "stm32_config_id": np.nan,
             "replay_event_type": event_type,
             "replay_trigger_sample_sequence": int(trigger.get("sample_sequence") or 0) if trigger else 0,
             "replay_trigger_event_timestamp_ns": int(trigger.get("event_timestamp_ns") or 0) if trigger else 0,
@@ -205,7 +249,9 @@ def make_plots(imu, replay, outdir, stem):
 def analyze(path, outdir, args):
     df=load_log(path)
     imu=df[df.kind=="IMU"].copy()
-    mr=df[df.kind=="MOTION_RESULT"].copy()
+    mr=df[df.kind.isin(["MOTION_RESULT", "MOTION_RESULT_V2"])].copy()
+    mr_v1=mr[mr.kind=="MOTION_RESULT"].copy()
+    mr_v2=mr[mr.kind=="MOTION_RESULT_V2"].copy()
     diag=df[df.kind=="BATCH_DIAG"].copy()
     batches=collect_batches(df)
     replay=simulate_firmware(batches,args.impact_on,args.impact_rearm,args.lift_on,args.lift_rearm,args.lift_persist_ms)
@@ -213,7 +259,8 @@ def analyze(path, outdir, args):
     stem=path.stem
     replay_path=outdir/f"{stem}_detector_replay.csv"; replay.to_csv(replay_path,index=False)
     trigger_rows=mr[mr.event_type.fillna(0)>0]
-    mismatches=replay[~replay.replay_matches_stm32]
+    v1_replay=replay[replay.replay_supported == True]
+    mismatches=v1_replay[~v1_replay.replay_matches_stm32]
     rtt=mr.rtt_ns.dropna().to_numpy(float)/1e6
     q={"queue_before_max":int(diag.queue_size_before.max()),
        "queue_after_max":int(diag.queue_size_after.max()),
@@ -227,18 +274,26 @@ def analyze(path, outdir, args):
       "imu_rows":len(imu),"motion_results":len(mr),"batch_diag_rows":len(diag),
       "sensor_timing":sensor_report(imu),"accel_axis_and_magnitude":axis_report(imu),
       "stm32_event_count":len(trigger_rows),
-      "stm32_event_types":{str(int(k)):int(v) for k,v in trigger_rows.event_type.value_counts().items()},
+      "v1_result_rows":len(mr_v1),"v2_result_rows":len(mr_v2),
+      "v1_event_count":int((mr_v1.event_type.fillna(0)>0).sum()),
+      "v2_event_count":int((mr_v2.event_type.fillna(0)>0).sum()),
+      "v1_event_types":{str(int(k)):int(v) for k,v in mr_v1[mr_v1.event_type.fillna(0)>0].event_type.value_counts().items()},
+      "v2_event_types":{str(int(k)):int(v) for k,v in mr_v2[mr_v2.event_type.fillna(0)>0].event_type.value_counts().items()},
       "trigger_sensor_ids":{str(int(k)):int(v) for k,v in trigger_rows.trigger_sensor_id.value_counts().items()},
       "records_received_sum":int(mr.records_received.sum()),"records_used_sum":int(mr.records_used.sum()),
       "records_rejected_sum":int(mr.records_rejected.sum()),
       "rtt_ms":{"median":float(np.median(rtt)),"p95":float(np.percentile(rtt,95)),"max":float(np.max(rtt))},
-      "batch_diagnostics":q,"replay_exact_matches":int(replay.replay_matches_stm32.sum()),
-      "replay_batches":len(replay),"replay_mismatch_count":len(mismatches),
+      "batch_diagnostics":q,
+      "v1_replay_exact_matches":int(v1_replay.replay_matches_stm32.sum()),
+      "v1_replay_batches":len(v1_replay),
+      "v1_replay_mismatch_count":len(mismatches),
+      "v2_replay_supported":False,
+      "replay_batches":len(replay),
       "replay_csv":replay_path.name,
       "thresholds":{"impact_on_m_s2":args.impact_on,"impact_rearm_m_s2":args.impact_rearm,
         "lift_z_on_m_s2":args.lift_on,"lift_z_rearm_m_s2":args.lift_rearm,
         "lift_persistence_ms":args.lift_persist_ms},
-      "interpretation":"Replay of the current bench detector; diagnostic candidate, not a safety classifier."}
+      "interpretation":"V1 is replayed exactly. V2 events are parsed/reported but not replayed until the session CONFIG_SET history is available. Diagnostic only; not a safety classifier."}
     (outdir/f"{stem}_summary.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
     if len(mismatches): mismatches.to_csv(outdir/f"{stem}_replay_mismatches.csv",index=False)
     plots=[] if args.no_plots else make_plots(imu,replay,outdir,stem)
