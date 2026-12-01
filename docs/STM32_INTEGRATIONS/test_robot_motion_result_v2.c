@@ -14,6 +14,7 @@ static void test_axis_event_encode(void)
     result.in_reply_to_message_id = 0x10203040U;
     result.event_id = 7U;
     result.detector_id = ROBOT_MOTION_DETECTOR_ADAPTIVE_V2;
+    result.config_id = 12U;
     result.event_type = ROBOT_MOTION_V2_EVENT_AXIS_DEVIATION;
     result.trigger_sensor_id = ROBOT_MOTION_SENSOR_ACCELEROMETER_UNCALIBRATED;
     result.result_flags = ROBOT_MOTION_RESULT_FLAG_DECISION_VALID |
@@ -34,6 +35,7 @@ static void test_axis_event_encode(void)
     assert(payload[0] == ROBOT_MOTION_SCHEMA_VERSION);
     assert(payload[1] == ROBOT_MOTION_TYPE_MOTION_RESULT_V2);
     assert(payload[12U + 39U] == ROBOT_MOTION_V2_AXIS_X);
+    assert(payload[12U + 40U] == 12U);
 }
 
 static void test_reject_axis_without_axis_id(void)
@@ -45,6 +47,7 @@ static void test_reject_axis_without_axis_id(void)
     (void)memset(&result, 0, sizeof(result));
     result.event_id = 1U;
     result.detector_id = ROBOT_MOTION_DETECTOR_ADAPTIVE_V2;
+    result.config_id = 12U;
     result.event_type = ROBOT_MOTION_V2_EVENT_TILT;
     result.trigger_sensor_id = ROBOT_MOTION_SENSOR_GAME_ROTATION_VECTOR;
     result.result_flags = ROBOT_MOTION_RESULT_FLAG_DECISION_VALID;
@@ -67,6 +70,7 @@ static void test_impact_uses_no_axis(void)
     (void)memset(&result, 0, sizeof(result));
     result.event_id = 2U;
     result.detector_id = ROBOT_MOTION_DETECTOR_ADAPTIVE_V2;
+    result.config_id = 12U;
     result.event_type = ROBOT_MOTION_V2_EVENT_IMPACT;
     result.trigger_sensor_id = ROBOT_MOTION_SENSOR_ACCELEROMETER_UNCALIBRATED;
     result.result_flags = ROBOT_MOTION_RESULT_FLAG_DECISION_VALID;
