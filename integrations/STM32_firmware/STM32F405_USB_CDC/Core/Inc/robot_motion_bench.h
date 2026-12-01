@@ -5,6 +5,7 @@
 #include "czar_protocol.h"
 #include "robot_motion_payload_v1.h"
 #include "robot_motion_config_v1.h"
+#include "robot_motion_detector_v2.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -35,6 +36,8 @@ typedef struct
     uint8_t response_payload[ROBOT_MOTION_CONFIG_WIRE_SIZE];
     RobotMotionConfig config;
     uint32_t config_session_id;
+    uint8_t config_active;
+    RobotMotionDetectorV2 adaptive_detector;
     uint16_t response_payload_len;
 
     uint32_t next_message_id;
