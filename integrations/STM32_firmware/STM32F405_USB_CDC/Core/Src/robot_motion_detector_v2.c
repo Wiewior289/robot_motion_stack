@@ -118,10 +118,10 @@ static uint16_t process_rotation_vector(RobotMotionDetectorV2 *d,
     float q_norm2;
     float dot;
     float qd[4];
-    float half_angle;
-    float sin_half;
+    float quarter_angle;
+    float sin_quarter;
     float cos_threshold;
-    float rearm_sin_half;
+    float rearm_sin_quarter;
     float rearm_cos_threshold;
     float threshold_rad;
     float axis_metric[3];
@@ -185,21 +185,26 @@ static uint16_t process_rotation_vector(RobotMotionDetectorV2 *d,
     qd[3] = dot;
 
     threshold_rad = config->tilt_threshold_deg * DEG_TO_RAD_F;
-    half_angle = 0.5f * threshold_rad;
-    /* Bhaskara sine approximation over [0, pi/2], avoiding libm on the MCU. */
+    /*
+     * For unit quaternions, abs(dot(q, reference)) = cos(angle / 2).
+     * The dot thresholds must therefore use half of the configured angle.
+     * Bhaskara's sine approximation avoids a libm dependency on the MCU.
+     */
+    quarter_angle = 0.25f * threshold_rad;
     {
         const float pi = 3.14159265359f;
-        float product = half_angle * (pi - half_angle);
-        sin_half = (16.0f * product) /
-                   ((5.0f * pi * pi) - (4.0f * product));
-        cos_threshold = 1.0f - (2.0f * sin_half * sin_half);
+        float product = quarter_angle * (pi - quarter_angle);
+        sin_quarter = (16.0f * product) /
+                      ((5.0f * pi * pi) - (4.0f * product));
+        cos_threshold = 1.0f - (2.0f * sin_quarter * sin_quarter);
 
-        half_angle *= 0.6f;
-        product = half_angle * (pi - half_angle);
-        rearm_sin_half = (16.0f * product) /
-                         ((5.0f * pi * pi) - (4.0f * product));
+        /* Rearm below 60% of the configured full orientation angle. */
+        quarter_angle *= 0.6f;
+        product = quarter_angle * (pi - quarter_angle);
+        rearm_sin_quarter = (16.0f * product) /
+                            ((5.0f * pi * pi) - (4.0f * product));
         rearm_cos_threshold = 1.0f -
-                              (2.0f * rearm_sin_half * rearm_sin_half);
+                              (2.0f * rearm_sin_quarter * rearm_sin_quarter);
     }
 
     /* Hysteresis: assert at configured angle, clear below 60% of it. */
