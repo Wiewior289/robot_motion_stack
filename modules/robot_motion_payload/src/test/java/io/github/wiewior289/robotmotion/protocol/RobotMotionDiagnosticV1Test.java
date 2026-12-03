@@ -48,7 +48,8 @@ public class RobotMotionDiagnosticV1Test {
         p[d++] = (byte) (RobotMotionDiagnosticV1.STATE_LATCHED
                 | RobotMotionDiagnosticV1.STATE_TILT_ACTIVE
                 | RobotMotionDiagnosticV1.STATE_REFERENCE_VALID
-                | RobotMotionDiagnosticV1.STATE_BASELINE_READY);
+                | RobotMotionDiagnosticV1.STATE_BASELINE_READY
+                | RobotMotionDiagnosticV1.STATE_ROTATION_VALID);
         p[d++] = (byte) (RobotMotionDiagnosticV1.BLOCK_TILT
                 | RobotMotionDiagnosticV1.BLOCK_AXIS_Y);
         p[d++] = (byte) RobotMotionDiagnosticV1.CANDIDATE_AXIS_Y;
@@ -81,6 +82,14 @@ public class RobotMotionDiagnosticV1Test {
                 | RobotMotionDiagnosticV1.BLOCK_AXIS_Y, d.rearmBlockMask);
         assertTrue(d.describe().contains("tilt="));
         assertTrue(d.toCsvDetail().contains("rearm_block_mask=0x"));
+    }
+
+    @Test
+    public void marksTiltUnavailableWhenLastQuaternionIsInvalid() {
+        byte[] p = payload();
+        p[100] = (byte) (p[100] & ~RobotMotionDiagnosticV1.STATE_ROTATION_VALID);
+        RobotMotionDiagnosticV1 d = RobotMotionDiagnosticV1.decode(p);
+        assertTrue(d.describe().contains("tilt=n/a"));
     }
 
     @Test

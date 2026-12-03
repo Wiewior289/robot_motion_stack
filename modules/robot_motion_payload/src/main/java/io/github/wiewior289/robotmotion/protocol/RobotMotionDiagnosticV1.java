@@ -128,12 +128,16 @@ public final class RobotMotionDiagnosticV1 {
     }
 
     public String describe() {
-        double dot = Math.min(1.0, Math.max(0.0, tiltReferenceDotAbs));
-        double angle = Math.toDegrees(2.0 * Math.acos(dot));
+        String tilt = "n/a";
+        if (hasState(STATE_REFERENCE_VALID) && hasState(STATE_ROTATION_VALID)) {
+            double dot = Math.min(1.0, Math.max(0.0, tiltReferenceDotAbs));
+            double angle = Math.toDegrees(2.0 * Math.acos(dot));
+            tilt = String.format(Locale.US, "%.1f°", angle);
+        }
         return "DIAG A/R seq=" + Integer.toUnsignedString(lastAccelSampleSequence)
                 + "/" + Integer.toUnsignedString(lastRotationSampleSequence)
                 + " base=" + vector(baseline) + " residual=" + vector(residual)
-                + " tilt=" + String.format(Locale.US, "%.1f°", angle)
+                + " tilt=" + tilt
                 + " rearm=" + rearmCount + " block=" + maskNames(rearmBlockMask, true)
                 + " candidate=" + maskNames(candidateMask, false)
                 + " latch=" + hasState(STATE_LATCHED)
