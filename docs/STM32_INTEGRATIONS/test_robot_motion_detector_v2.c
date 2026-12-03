@@ -128,7 +128,7 @@ static void test_tilt_rearm_block_is_visible(void)
     assert(diagnostic.last_rotation_sample_sequence == 12U);
     assert(diagnostic.last_accel_sample_sequence == 200U);
     assert((diagnostic.rearm_block_mask & ROBOT_MOTION_DIAG_BLOCK_TILT) != 0U);
-    assert((diagnostic.rearm_block_mask & 0x2FU) == ROBOT_MOTION_DIAG_BLOCK_TILT);
+    assert((diagnostic.rearm_block_mask & (uint8_t)~ROBOT_MOTION_DIAG_BLOCK_TILT) == 0U);
     assert(diagnostic.rearm_count == 0U);
 }
 
