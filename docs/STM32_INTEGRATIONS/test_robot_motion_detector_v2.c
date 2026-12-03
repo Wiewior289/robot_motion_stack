@@ -162,10 +162,64 @@ static void test_tilt_x_from_rotation_vector(void)
     assert(detector.detector_latched == 1U);
 }
 
+static void test_tilt_threshold_and_hysteresis_use_full_angle(void)
+{
+    RobotMotionDetectorV2 detector;
+    RobotMotionConfig config;
+    RobotMotionDetectorV2Result result;
+    RobotMotionImuRecord sample;
+
+    RobotMotionDetectorV2_Init(&detector);
+    RobotMotionConfig_Defaults(&config);
+    config.trigger_samples = 2U;
+    config.cooldown_ms = 0U;
+
+    /* Establish the reference orientation. */
+    make_rotation(&sample, 1U, 4000000000ULL, 0.0f, 0.0f, 0.0f, 1.0f);
+    process_one(&detector, &config, &sample, &result);
+    assert(result.event_type == ROBOT_MOTION_V2_EVENT_NONE);
+
+    /* 24 degrees is below the configured 25-degree threshold. */
+    make_rotation(&sample, 2U, 4010000000ULL,
+                  0.20791169f, 0.0f, 0.0f, 0.97814760f);
+    process_one(&detector, &config, &sample, &result);
+    assert(result.event_type == ROBOT_MOTION_V2_EVENT_NONE);
+    assert(detector.tilt_active == 0U);
+
+    /* 35 degrees must assert TILT; the second sample confirms the event. */
+    make_rotation(&sample, 3U, 4020000000ULL,
+                  0.30070580f, 0.0f, 0.0f, 0.95371693f);
+    process_one(&detector, &config, &sample, &result);
+    assert(result.event_type == ROBOT_MOTION_V2_EVENT_NONE);
+    assert(detector.tilt_active == 1U);
+
+    make_rotation(&sample, 4U, 4030000000ULL,
+                  0.30070580f, 0.0f, 0.0f, 0.95371693f);
+    process_one(&detector, &config, &sample, &result);
+    assert(result.event_type == ROBOT_MOTION_V2_EVENT_TILT);
+    assert(result.axis_id == ROBOT_MOTION_V2_AXIS_X);
+    assert(detector.detector_latched == 1U);
+
+    /* 20 degrees is above the 15-degree clear threshold: stay active. */
+    make_rotation(&sample, 5U, 4040000000ULL,
+                  0.17364818f, 0.0f, 0.0f, 0.98480775f);
+    process_one(&detector, &config, &sample, &result);
+    assert(result.event_type == ROBOT_MOTION_V2_EVENT_NONE);
+    assert(detector.tilt_active == 1U);
+
+    /* 10 degrees is below the 15-degree clear threshold: clear TILT. */
+    make_rotation(&sample, 6U, 4050000000ULL,
+                  0.08715574f, 0.0f, 0.0f, 0.99619470f);
+    process_one(&detector, &config, &sample, &result);
+    assert(result.event_type == ROBOT_MOTION_V2_EVENT_NONE);
+    assert(detector.tilt_active == 0U);
+}
+
 int main(void)
 {
     test_axis_x_detection_and_rearm();
     test_tilt_x_from_rotation_vector();
+    test_tilt_threshold_and_hysteresis_use_full_angle();
     test_tilt_rearm_block_is_visible();
     puts("ROBOT MOTION DETECTOR V2 tests: PASS");
     return 0;
