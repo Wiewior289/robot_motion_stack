@@ -89,6 +89,49 @@ static void test_axis_x_detection_and_rearm(void)
     assert(detector.detector_latched == 0U);
 }
 
+static void test_tilt_rearm_block_is_visible(void)
+{
+    RobotMotionDetectorV2 detector;
+    RobotMotionConfig config;
+    RobotMotionDetectorV2Result result;
+    RobotMotionDetectorV2Diagnostic diagnostic;
+    RobotMotionImuRecord sample;
+    uint32_t i;
+    const float sin_30 = 0.5f;
+    const float cos_30 = 0.8660254f;
+    RobotMotionDetectorV2_Init(&detector);
+    RobotMotionConfig_Defaults(&config);
+    config.trigger_samples = 2U;
+    config.cooldown_ms = 0U;
+    config.rearm_samples = 2U;
+    make_rotation(&sample, 10U, 3000000000ULL, 0.0f, 0.0f, 0.0f, 1.0f);
+    process_one(&detector, &config, &sample, &result);
+    make_rotation(&sample, 11U, 3010000000ULL, sin_30, 0.0f, 0.0f, cos_30);
+    process_one(&detector, &config, &sample, &result);
+    make_rotation(&sample, 12U, 3020000000ULL, sin_30, 0.0f, 0.0f, cos_30);
+    process_one(&detector, &config, &sample, &result);
+    assert(result.event_type == ROBOT_MOTION_V2_EVENT_TILT);
+    assert(detector.detector_latched == 1U);
+    for (i = 0U; i < config.baseline_window_samples; i++)
+    {
+        make_accel(&sample, 100U + i, 3100000000ULL + ((uint64_t)i * 10000000ULL),
+                   0.0f, 0.0f, 9.8f);
+        process_one(&detector, &config, &sample, &result);
+    }
+    make_accel(&sample, 200U, 3300000000ULL, 0.0f, 0.0f, 9.8f);
+    process_one(&detector, &config, &sample, &result);
+    RobotMotionDetectorV2_GetDiagnostic(&detector, 3300000000ULL, &diagnostic);
+    assert((diagnostic.state_flags & ROBOT_MOTION_DIAG_STATE_LATCHED) != 0U);
+    assert((diagnostic.state_flags & ROBOT_MOTION_DIAG_STATE_TILT_ACTIVE) != 0U);
+    assert((diagnostic.state_flags & ROBOT_MOTION_DIAG_STATE_REFERENCE_VALID) != 0U);
+    assert((diagnostic.state_flags & ROBOT_MOTION_DIAG_STATE_BASELINE_READY) != 0U);
+    assert(diagnostic.last_rotation_sample_sequence == 12U);
+    assert(diagnostic.last_accel_sample_sequence == 200U);
+    assert((diagnostic.rearm_block_mask & ROBOT_MOTION_DIAG_BLOCK_TILT) != 0U);
+    assert((diagnostic.rearm_block_mask & 0x2FU) == ROBOT_MOTION_DIAG_BLOCK_TILT);
+    assert(diagnostic.rearm_count == 0U);
+}
+
 static void test_tilt_x_from_rotation_vector(void)
 {
     RobotMotionDetectorV2 detector;
@@ -123,6 +166,7 @@ int main(void)
 {
     test_axis_x_detection_and_rearm();
     test_tilt_x_from_rotation_vector();
+    test_tilt_rearm_block_is_visible();
     puts("ROBOT MOTION DETECTOR V2 tests: PASS");
     return 0;
 }

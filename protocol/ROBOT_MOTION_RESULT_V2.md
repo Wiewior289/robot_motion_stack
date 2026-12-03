@@ -72,3 +72,61 @@ BENCH_ADAPTIVE_V2. Before that, the STM32 continues to emit the frozen
 MOTION_RESULT V1 message (type 0x02) from BENCH_THRESHOLD_V1.
 
 `CONFIG_ID` is nonzero for both NONE and event results, so every batch result identifies the configuration used by STM32.
+
+
+## Adaptive detector diagnostic response (type 0x33)
+
+Type `0x33` is an additive diagnostic envelope. It is returned only while
+adaptive V2 is active. Its first 44 body bytes are byte-for-byte the
+`MOTION_RESULT_V2` body described above. The message therefore carries the
+complete decision, EVENT_ID, trigger metadata, LED action and CONFIG_ID; an
+event is never replaced by a diagnostics-only reply.
+
+The STM32 returns this envelope every 8 accepted IMU batch responses, and
+immediately for any non-NONE event. All other adaptive batches retain the
+original type `0x32` response. The CZAR V1 envelope and request/response
+sequencing are unchanged. The additional 48-byte snapshot is sent at a
+bounded rate, not on every sensor sample.
+
+### Diagnostic body extension
+
+The common 12-byte application header is unchanged. The body is exactly
+92 bytes: the first 44 bytes use the V2 layout above, followed by:
+
+| Body offset | Size | Type | Field |
+|---:|---:|---|---|
+| 44 | 4 | u32 | LAST_ACCEL_SAMPLE_SEQUENCE |
+| 48 | 4 | u32 | LAST_ROTATION_SAMPLE_SEQUENCE |
+| 52 | 12 | f32[3] | BASELINE_XYZ |
+| 64 | 12 | f32[3] | RESIDUAL_XYZ |
+| 76 | 4 | f32 | TILT_REFERENCE_DOT_ABS |
+| 80 | 2 | u16 | REARM_COUNT |
+| 82 | 2 | u16 | COOLDOWN_REMAINING_MS |
+| 84 | 3 | u8[3] | AXIS_TRIGGER_COUNT_XYZ |
+| 87 | 1 | u8 | IMPACT_TRIGGER_COUNT |
+| 88 | 1 | u8 | STATE_FLAGS |
+| 89 | 1 | u8 | REARM_BLOCK_MASK |
+| 90 | 1 | u8 | CANDIDATE_MASK |
+| 91 | 1 | u8 | HISTORY_COUNT |
+
+The sequences correlate the last processed sensor records with the raw IMU
+CSV. Baseline and residual vectors are in X,Y,Z order and use the same
+accelerometer values after the firmware's existing bias subtraction.
+
+STATE_FLAGS: bit 0 LATCHED, bit 1 TILT_ACTIVE, bit 2 REFERENCE_VALID,
+bit 3 BASELINE_READY, bit 4 LAST_ROTATION_VALID, bit 5 COOLDOWN_ACTIVE,
+bit 6 LAST_ACCEL_VALID. Bit 7 is reserved.
+
+REARM_BLOCK_MASK is a simultaneous blocker bitmask: bit 0 X, bit 1 Y, bit 2 Z,
+bit 3 IMPACT magnitude, bit 4 TILT, bit 5 COOLDOWN. More than one bit may be set.
+CANDIDATE_MASK describes current residuals above rearm thresholds: bit 0 X,
+bit 1 Y, bit 2 Z, bit 3 IMPACT magnitude. HISTORY_COUNT is 0..64.
+
+`TILT_REFERENCE_DOT_ABS` is the absolute quaternion dot product against the
+reference quaternion captured by the current detector session. Android can
+convert it to an approximate angular separation using
+`angle = 2 * acos(clamp(dot, 0, 1))`. The reference-valid flag determines
+whether that value is meaningful.
+
+The diagnostic snapshot is observational only: it does not change detector
+thresholds, baseline updates, latching, rearm rules or event decisions.

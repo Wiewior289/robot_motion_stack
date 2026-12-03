@@ -34,6 +34,7 @@ import io.github.wiewior289.robotmotion.protocol.RobotMotionPayloadV1.MotionResu
 import io.github.wiewior289.robotmotion.protocol.RobotMotionConfigV1;
 import io.github.wiewior289.robotmotion.protocol.RobotMotionConfigV1.Config;
 import io.github.wiewior289.robotmotion.protocol.RobotMotionResultV2;
+import io.github.wiewior289.robotmotion.protocol.RobotMotionDiagnosticV1;
 
 import java.io.BufferedWriter;
 import java.io.File;
@@ -893,6 +894,8 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
             motionResultsReceived.incrementAndGet();
             lastResult = outcome.resultV2 != null
                     ? outcome.resultV2.describe() + " | config_id=" + activeConfigId
+                        + (outcome.diagnostic != null
+                            ? "\n" + outcome.diagnostic.describe() : "")
                     : describeResult(outcome.result);
             String resultText = lastResult;
             runOnUiThread(() -> eventView.setText(resultText));
@@ -1000,6 +1003,19 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                     }
                     return TransactionOutcome.success(raw.response, result, raw.rttNs, raw.stm32ProcessingUs);
                 }
+                if (responseType == RobotMotionDiagnosticV1.MESSAGE_TYPE) {
+                    RobotMotionDiagnosticV1 diagnostic =
+                            RobotMotionDiagnosticV1.decode(raw.response.payload);
+                    RobotMotionResultV2 result = diagnostic.motionResult;
+                    motionResultV2Decoded.incrementAndGet();
+                    if (result.inReplyToMessageId != appMessageIdForPayload(appPayload)) {
+                        return TransactionOutcome.failure(
+                                "MOTION_RESULT_V2_DIAGNOSTIC IN_REPLY_TO_MESSAGE_ID mismatch",
+                                raw.response, raw.rttNs, raw.stm32ProcessingUs);
+                    }
+                    return TransactionOutcome.successV2(raw.response, result, diagnostic,
+                            raw.rttNs, raw.stm32ProcessingUs);
+                }
                 if (responseType == RobotMotionResultV2.MESSAGE_TYPE) {
                     RobotMotionResultV2 result = RobotMotionResultV2.decode(raw.response.payload);
                     motionResultV2Decoded.incrementAndGet();
@@ -1007,7 +1023,8 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                         return TransactionOutcome.failure("MOTION_RESULT_V2 IN_REPLY_TO_MESSAGE_ID mismatch",
                                 raw.response, raw.rttNs, raw.stm32ProcessingUs);
                     }
-                    return TransactionOutcome.successV2(raw.response, result, raw.rttNs, raw.stm32ProcessingUs);
+                    return TransactionOutcome.successV2(raw.response, result, null,
+                            raw.rttNs, raw.stm32ProcessingUs);
                 }
                 return TransactionOutcome.failure("Unexpected application response type=0x"
                         + Integer.toHexString(responseType), raw.response, raw.rttNs, raw.stm32ProcessingUs);
@@ -1237,6 +1254,7 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         final CzarProtocol.Response response;
         final MotionResult result;
         final RobotMotionResultV2 resultV2;
+        final RobotMotionDiagnosticV1 diagnostic;
         final RobotMotionConfigV1.Response configResponse;
         final long rttNs;
         final long stm32ProcessingUs;
@@ -1244,34 +1262,43 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
 
         private TransactionOutcome(boolean ok, String error, CzarProtocol.Response response,
                                    MotionResult result, RobotMotionResultV2 resultV2,
+                                   RobotMotionDiagnosticV1 diagnostic,
                                    RobotMotionConfigV1.Response configResponse,
                                    long rttNs, long stm32ProcessingUs, boolean txCompleted) {
             this.ok = ok; this.error = error; this.response = response;
-            this.result = result; this.resultV2 = resultV2; this.configResponse = configResponse;
+            this.result = result; this.resultV2 = resultV2; this.diagnostic = diagnostic;
+            this.configResponse = configResponse;
             this.rttNs = rttNs; this.stm32ProcessingUs = stm32ProcessingUs;
             this.txCompleted = txCompleted;
         }
         static TransactionOutcome success(CzarProtocol.Response r, MotionResult result,
                                           long rttNs, long stm32Us) {
-            return new TransactionOutcome(true, null, r, result, null, null, rttNs, stm32Us, true);
+            return new TransactionOutcome(true, null, r, result, null, null, null,
+                    rttNs, stm32Us, true);
         }
         static TransactionOutcome successV2(CzarProtocol.Response r, RobotMotionResultV2 result,
+                                            RobotMotionDiagnosticV1 diagnostic,
                                             long rttNs, long stm32Us) {
-            return new TransactionOutcome(true, null, r, null, result, null, rttNs, stm32Us, true);
+            return new TransactionOutcome(true, null, r, null, result, diagnostic, null,
+                    rttNs, stm32Us, true);
         }
         static TransactionOutcome successConfig(CzarProtocol.Response r,
                                                 RobotMotionConfigV1.Response result,
                                                 long rttNs, long stm32Us) {
-            return new TransactionOutcome(true, null, r, null, null, result, rttNs, stm32Us, true);
+            return new TransactionOutcome(true, null, r, null, null, null, result,
+                    rttNs, stm32Us, true);
         }
         static TransactionOutcome failure(String error) {
-            return new TransactionOutcome(false, error, null, null, null, null, 0L, 0L, false);
+            return new TransactionOutcome(false, error, null, null, null, null, null,
+                    0L, 0L, false);
         }
         static TransactionOutcome failure(String error, boolean txCompleted) {
-            return new TransactionOutcome(false, error, null, null, null, null, 0L, 0L, txCompleted);
+            return new TransactionOutcome(false, error, null, null, null, null, null,
+                    0L, 0L, txCompleted);
         }
         static TransactionOutcome failure(String error, CzarProtocol.Response r, long rttNs, long stm32Us) {
-            return new TransactionOutcome(false, error, r, null, null, null, rttNs, stm32Us, true);
+            return new TransactionOutcome(false, error, r, null, null, null, null,
+                    rttNs, stm32Us, true);
         }
     }
 
@@ -1325,6 +1352,9 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
                 RobotMotionResultV2 result = outcome.resultV2;
                 String detail = "V2;axis_id=" + result.axisId + ";detector_id="
                         + result.detectorId + ";config_id=" + result.configId;
+                if (outcome.diagnostic != null) {
+                    detail += ";" + outcome.diagnostic.toCsvDetail();
+                }
                 write("MOTION_RESULT_V2,,,,,," + Integer.toUnsignedString(messageId) + ","
                         + Integer.toUnsignedString(czarSequence) + "," + CzarProtocol.STATUS_OK + ","
                         + outcome.response.payloadLength() + "," + outcome.rttNs + ","

@@ -24,6 +24,42 @@ void RobotMotionDetectorV2_Init(RobotMotionDetectorV2 *d)
 {
     if (d == NULL) return;
     (void)memset(d, 0, sizeof(*d));
+    d->diagnostic.tilt_reference_dot_abs = 1.0f;
+}
+
+void RobotMotionDetectorV2_GetDiagnostic(
+                                        const RobotMotionDetectorV2 *d,
+                                        uint64_t now_timestamp_ns,
+                                        RobotMotionDetectorV2Diagnostic *out)
+{
+    uint64_t remaining_ns;
+    uint64_t remaining_ms;
+    if ((d == NULL) || (out == NULL)) return;
+    *out = d->diagnostic;
+    out->rearm_count = d->rearm_count;
+    out->history_count = d->history_count;
+    out->state_flags = 0U;
+    if (d->detector_latched != 0U) out->state_flags |= ROBOT_MOTION_DIAG_STATE_LATCHED;
+    if (d->tilt_active != 0U) out->state_flags |= ROBOT_MOTION_DIAG_STATE_TILT_ACTIVE;
+    if (d->reference_quaternion_valid != 0U) out->state_flags |= ROBOT_MOTION_DIAG_STATE_REFERENCE_VALID;
+    if (d->baseline_ready != 0U) out->state_flags |= ROBOT_MOTION_DIAG_STATE_BASELINE_READY;
+    if (d->last_rotation_valid != 0U) out->state_flags |= ROBOT_MOTION_DIAG_STATE_ROTATION_VALID;
+    if (d->last_accel_valid != 0U) out->state_flags |= ROBOT_MOTION_DIAG_STATE_ACCEL_VALID;
+
+    out->rearm_block_mask &= (uint8_t)~(ROBOT_MOTION_DIAG_BLOCK_TILT |
+                                        ROBOT_MOTION_DIAG_BLOCK_COOLDOWN);
+    out->cooldown_remaining_ms = 0U;
+    if ((d->detector_latched != 0U) && (d->tilt_active != 0U))
+        out->rearm_block_mask |= ROBOT_MOTION_DIAG_BLOCK_TILT;
+    if ((d->detector_latched != 0U) && (now_timestamp_ns < d->cooldown_until_ns))
+    {
+        remaining_ns = d->cooldown_until_ns - now_timestamp_ns;
+        remaining_ms = (remaining_ns + 999999ULL) / 1000000ULL;
+        if (remaining_ms > 65535ULL) remaining_ms = 65535ULL;
+        out->cooldown_remaining_ms = (uint16_t)remaining_ms;
+        out->state_flags |= ROBOT_MOTION_DIAG_STATE_COOLDOWN_ACTIVE;
+        out->rearm_block_mask |= ROBOT_MOTION_DIAG_BLOCK_COOLDOWN;
+    }
 }
 
 void RobotMotionDetectorV2_Reset(RobotMotionDetectorV2 *d)
@@ -92,6 +128,9 @@ static uint16_t process_rotation_vector(RobotMotionDetectorV2 *d,
     uint8_t i;
     uint8_t dominant = 0U;
 
+    d->diagnostic.last_rotation_sample_sequence = r->sample_sequence;
+    d->last_rotation_valid = 0U;
+    d->diagnostic.tilt_reference_dot_abs = 0.0f;
     if ((r->value_count < 4U) || (r->has_nonfinite_value != 0U))
     {
         d->tilt_active = 0U;
@@ -116,6 +155,8 @@ static uint16_t process_rotation_vector(RobotMotionDetectorV2 *d,
         for (i = 0U; i < 4U; i++)
             d->reference_quaternion[i] = q[i];
         d->reference_quaternion_valid = 1U;
+        d->last_rotation_valid = 1U;
+        d->diagnostic.tilt_reference_dot_abs = 1.0f;
         d->tilt_active = 0U;
         return ROBOT_MOTION_V2_EVENT_NONE;
     }
@@ -125,6 +166,8 @@ static uint16_t process_rotation_vector(RobotMotionDetectorV2 *d,
           (q[2] * d->reference_quaternion[2]) +
           (q[3] * d->reference_quaternion[3]);
     if (dot < 0.0f) dot = -dot;
+    d->last_rotation_valid = 1U;
+    d->diagnostic.tilt_reference_dot_abs = dot;
 
     /* q_delta = q_current * conjugate(q_reference). */
     qd[0] = (-q[3] * d->reference_quaternion[0]) +
@@ -223,6 +266,9 @@ static uint16_t process_accelerometer(RobotMotionDetectorV2 *d,
     if ((r->value_count < 3U) || (r->has_nonfinite_value != 0U))
         return ROBOT_MOTION_V2_EVENT_NONE;
 
+    d->diagnostic.last_accel_sample_sequence = r->sample_sequence;
+    d->last_accel_valid = 1U;
+
     for (i = 0U; i < 3U; i++)
     {
         sample[i] = r->values[i];
@@ -235,6 +281,17 @@ static uint16_t process_accelerometer(RobotMotionDetectorV2 *d,
     if (d->history_count < config->baseline_window_samples)
     {
         push_history(d, sample, config->baseline_window_samples);
+        calculate_baseline(d, baseline);
+        for (i = 0U; i < 3U; i++)
+        {
+            d->diagnostic.baseline[i] = baseline[i];
+            d->diagnostic.residual[i] = sample[i] - baseline[i];
+            d->diagnostic.axis_trigger_count[i] = d->axis_trigger_count[i];
+        }
+        d->diagnostic.candidate_mask = 0U;
+        d->diagnostic.rearm_block_mask = 0U;
+        d->diagnostic.impact_trigger_count = d->impact_trigger_count;
+        d->baseline_ready = (d->history_count >= config->baseline_window_samples) ? 1U : 0U;
         return ROBOT_MOTION_V2_EVENT_NONE;
     }
 
@@ -244,23 +301,50 @@ static uint16_t process_accelerometer(RobotMotionDetectorV2 *d,
     {
         residual[i] = sample[i] - baseline[i];
         magnitude_squared += residual[i] * residual[i];
+        d->diagnostic.baseline[i] = baseline[i];
+        d->diagnostic.residual[i] = residual[i];
     }
+    d->baseline_ready = 1U;
 
     impact_threshold_squared = config->impact_threshold_mps2 *
                                config->impact_threshold_mps2;
     impact_rearm_squared = config->impact_rearm_mps2 *
                            config->impact_rearm_mps2;
+    d->diagnostic.candidate_mask = 0U;
+    for (i = 0U; i < 3U; i++)
+    {
+        if (abs_f(residual[i]) > config->axis_rearm_mps2[i])
+            d->diagnostic.candidate_mask |= (uint8_t)(1U << i);
+    }
+    if (magnitude_squared > impact_rearm_squared)
+        d->diagnostic.candidate_mask |= ROBOT_MOTION_DIAG_CANDIDATE_IMPACT;
 
     if (d->detector_latched != 0U)
     {
+        uint8_t block_mask = 0U;
         for (i = 0U; i < 3U; i++)
         {
             if (abs_f(residual[i]) > config->axis_rearm_mps2[i])
+            {
                 all_rearmed = 0U;
+                block_mask |= (uint8_t)(1U << i);
+            }
+            d->diagnostic.axis_trigger_count[i] = d->axis_trigger_count[i];
         }
-        if ((magnitude_squared > impact_rearm_squared) ||
-            (d->tilt_active != 0U))
+        d->diagnostic.impact_trigger_count = d->impact_trigger_count;
+        if (magnitude_squared > impact_rearm_squared)
+        {
             all_rearmed = 0U;
+            block_mask |= ROBOT_MOTION_DIAG_BLOCK_IMPACT;
+        }
+        if (d->tilt_active != 0U)
+        {
+            all_rearmed = 0U;
+            block_mask |= ROBOT_MOTION_DIAG_BLOCK_TILT;
+        }
+        if (timestamp_ns < d->cooldown_until_ns)
+            block_mask |= ROBOT_MOTION_DIAG_BLOCK_COOLDOWN;
+        d->diagnostic.rearm_block_mask = block_mask;
 
         if (all_rearmed != 0U)
         {
@@ -280,6 +364,16 @@ static uint16_t process_accelerometer(RobotMotionDetectorV2 *d,
             d->history_next = 0U;
             clear_candidates(d);
             push_history(d, sample, config->baseline_window_samples);
+            d->baseline_ready = 0U;
+            d->diagnostic.candidate_mask = 0U;
+            d->diagnostic.rearm_block_mask = 0U;
+            for (i = 0U; i < 3U; i++)
+            {
+                d->diagnostic.baseline[i] = sample[i];
+                d->diagnostic.residual[i] = 0.0f;
+                d->diagnostic.axis_trigger_count[i] = 0U;
+            }
+            d->diagnostic.impact_trigger_count = 0U;
         }
         return ROBOT_MOTION_V2_EVENT_NONE;
     }
@@ -316,6 +410,10 @@ static uint16_t process_accelerometer(RobotMotionDetectorV2 *d,
 
     if (magnitude_squared > impact_rearm_squared)
         candidate = 1U;
+    for (i = 0U; i < 3U; i++)
+        d->diagnostic.axis_trigger_count[i] = d->axis_trigger_count[i];
+    d->diagnostic.impact_trigger_count = d->impact_trigger_count;
+    d->diagnostic.rearm_block_mask = 0U;
 
     if (d->impact_trigger_count >= config->trigger_samples)
     {
@@ -354,6 +452,18 @@ void RobotMotionDetectorV2_ProcessBatch(RobotMotionDetectorV2 *d,
 
         if (r->has_nonfinite_value != 0U)
         {
+            if ((r->sensor_id == ROBOT_MOTION_SENSOR_ACCELEROMETER_UNCALIBRATED) ||
+                (r->sensor_id == ROBOT_MOTION_SENSOR_ACCELEROMETER))
+            {
+                d->diagnostic.last_accel_sample_sequence = r->sample_sequence;
+                d->last_accel_valid = 0U;
+            }
+            else if (r->sensor_id == ROBOT_MOTION_SENSOR_GAME_ROTATION_VECTOR)
+            {
+                d->diagnostic.last_rotation_sample_sequence = r->sample_sequence;
+                d->last_rotation_valid = 0U;
+                d->diagnostic.tilt_reference_dot_abs = 0.0f;
+            }
             result->records_rejected++;
             continue;
         }
@@ -363,6 +473,8 @@ void RobotMotionDetectorV2_ProcessBatch(RobotMotionDetectorV2 *d,
         {
             if (r->value_count < 3U)
             {
+                d->diagnostic.last_accel_sample_sequence = r->sample_sequence;
+                d->last_accel_valid = 0U;
                 result->records_rejected++;
                 continue;
             }
@@ -373,6 +485,9 @@ void RobotMotionDetectorV2_ProcessBatch(RobotMotionDetectorV2 *d,
         {
             if (r->value_count < 4U)
             {
+                d->diagnostic.last_rotation_sample_sequence = r->sample_sequence;
+                d->last_rotation_valid = 0U;
+                d->diagnostic.tilt_reference_dot_abs = 0.0f;
                 result->records_rejected++;
                 continue;
             }

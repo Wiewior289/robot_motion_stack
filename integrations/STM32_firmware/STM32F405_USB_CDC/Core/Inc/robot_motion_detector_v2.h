@@ -28,6 +28,12 @@ typedef struct
     float reference_quaternion[4];
     uint8_t reference_quaternion_valid;
     uint8_t tilt_active;
+
+    /* Read-only instrumentation; these fields never drive detector decisions. */
+    RobotMotionDetectorV2Diagnostic diagnostic;
+    uint8_t baseline_ready;
+    uint8_t last_accel_valid;
+    uint8_t last_rotation_valid;
 } RobotMotionDetectorV2;
 
 typedef struct
@@ -43,6 +49,10 @@ typedef struct
 
 void RobotMotionDetectorV2_Init(RobotMotionDetectorV2 *detector);
 void RobotMotionDetectorV2_Reset(RobotMotionDetectorV2 *detector);
+void RobotMotionDetectorV2_GetDiagnostic(
+                                        const RobotMotionDetectorV2 *detector,
+                                        uint64_t now_timestamp_ns,
+                                        RobotMotionDetectorV2Diagnostic *out);
 void RobotMotionDetectorV2_ProcessBatch(RobotMotionDetectorV2 *detector,
                                         const RobotMotionConfig *config,
                                         const RobotMotionImuBatch *batch,

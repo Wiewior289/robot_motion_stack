@@ -12,6 +12,27 @@ extern "C" {
 #define ROBOT_MOTION_TYPE_MOTION_RESULT_V2 0x32U
 #define ROBOT_MOTION_RESULT_V2_BODY_SIZE 44U
 #define ROBOT_MOTION_RESULT_V2_WIRE_SIZE (ROBOT_MOTION_HEADER_SIZE + ROBOT_MOTION_RESULT_V2_BODY_SIZE)
+#define ROBOT_MOTION_TYPE_MOTION_RESULT_V2_DIAGNOSTIC 0x33U
+#define ROBOT_MOTION_V2_DIAGNOSTIC_EXTENSION_SIZE 48U
+#define ROBOT_MOTION_V2_DIAGNOSTIC_BODY_SIZE (ROBOT_MOTION_RESULT_V2_BODY_SIZE + ROBOT_MOTION_V2_DIAGNOSTIC_EXTENSION_SIZE)
+#define ROBOT_MOTION_V2_DIAGNOSTIC_WIRE_SIZE (ROBOT_MOTION_HEADER_SIZE + ROBOT_MOTION_V2_DIAGNOSTIC_BODY_SIZE)
+
+#define ROBOT_MOTION_DIAG_STATE_LATCHED         0x01U
+#define ROBOT_MOTION_DIAG_STATE_TILT_ACTIVE     0x02U
+#define ROBOT_MOTION_DIAG_STATE_REFERENCE_VALID 0x04U
+#define ROBOT_MOTION_DIAG_STATE_BASELINE_READY  0x08U
+#define ROBOT_MOTION_DIAG_STATE_ROTATION_VALID  0x10U
+#define ROBOT_MOTION_DIAG_STATE_COOLDOWN_ACTIVE 0x20U
+#define ROBOT_MOTION_DIAG_STATE_ACCEL_VALID     0x40U
+
+#define ROBOT_MOTION_DIAG_BLOCK_AXIS_X   0x01U
+#define ROBOT_MOTION_DIAG_BLOCK_AXIS_Y   0x02U
+#define ROBOT_MOTION_DIAG_BLOCK_AXIS_Z   0x04U
+#define ROBOT_MOTION_DIAG_BLOCK_IMPACT   0x08U
+#define ROBOT_MOTION_DIAG_BLOCK_TILT     0x10U
+#define ROBOT_MOTION_DIAG_BLOCK_COOLDOWN 0x20U
+
+#define ROBOT_MOTION_DIAG_CANDIDATE_IMPACT 0x08U
 #define ROBOT_MOTION_DETECTOR_ADAPTIVE_V2 0x0002U
 
 #define ROBOT_MOTION_V2_EVENT_NONE 0x0000U
@@ -48,8 +69,33 @@ typedef struct
     uint32_t config_id;
 } RobotMotionResultV2;
 
+typedef struct
+{
+    uint32_t last_accel_sample_sequence;
+    uint32_t last_rotation_sample_sequence;
+    float baseline[3];
+    float residual[3];
+    float tilt_reference_dot_abs;
+    uint16_t rearm_count;
+    uint16_t cooldown_remaining_ms;
+    uint8_t axis_trigger_count[3];
+    uint8_t impact_trigger_count;
+    uint8_t state_flags;
+    uint8_t rearm_block_mask;
+    uint8_t candidate_mask;
+    uint8_t history_count;
+} RobotMotionDetectorV2Diagnostic;
+
 RobotMotionStatus RobotMotionV2_EncodeResult(uint32_t message_id,
                                              const RobotMotionResultV2 *result,
+                                             uint8_t *out_data,
+                                             size_t out_capacity,
+                                             size_t *out_length);
+
+RobotMotionStatus RobotMotionV2_EncodeDiagnosticResult(
+                                             uint32_t message_id,
+                                             const RobotMotionResultV2 *result,
+                                             const RobotMotionDetectorV2Diagnostic *diagnostic,
                                              uint8_t *out_data,
                                              size_t out_capacity,
                                              size_t *out_length);

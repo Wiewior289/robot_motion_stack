@@ -21,6 +21,7 @@ extern "C" {
 #define ROBOT_MOTION_BENCH_LIFT_Z_THRESHOLD_MPS2       14.0f
 #define ROBOT_MOTION_BENCH_LIFT_Z_REARM_MPS2           10.0f
 #define ROBOT_MOTION_BENCH_LIFT_PERSISTENCE_NS        60000000ULL
+#define ROBOT_MOTION_BENCH_DIAGNOSTIC_INTERVAL_BATCHES 8U
 
 typedef uint32_t (*RobotMotionBenchClockFn)(void *context);
 typedef uint8_t (*RobotMotionBenchLedFn)(void *context, uint8_t action);
@@ -33,10 +34,11 @@ typedef struct
     uint16_t request_payload_len;
     uint32_t rx_timestamp_us;
 
-    uint8_t response_payload[ROBOT_MOTION_CONFIG_WIRE_SIZE];
+    uint8_t response_payload[ROBOT_MOTION_V2_DIAGNOSTIC_WIRE_SIZE];
     RobotMotionConfig config;
     uint32_t config_session_id;
     uint8_t config_active;
+    uint8_t v2_batches_since_diagnostic;
     RobotMotionDetectorV2 adaptive_detector;
     uint16_t response_payload_len;
 
