@@ -58,3 +58,13 @@ All offsets above are relative to the body start. The three float thresholds and
 - Cooldown: 0..10000 ms.
 
 Defaults are bench values, not calibrated safety limits.
+
+## Tilt threshold semantics
+
+`TILT_THRESHOLD_DEG` is the full orientation angle measured from the reference
+quaternion captured by the detector. For normalized quaternions the absolute
+dot product is `abs(dot(q, reference)) = cos(angle / 2)`; firmware converts the
+configured angle accordingly before comparing dot products. With the default
+25-degree threshold, TILT asserts at an angular separation of 25 degrees or
+greater. Hysteresis clears the TILT state only after the angular separation
+falls below 60% of the configured threshold (15 degrees by default).
