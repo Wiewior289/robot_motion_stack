@@ -110,8 +110,19 @@ The common 12-byte application header is unchanged. The body is exactly
 | 91 | 1 | u8 | HISTORY_COUNT |
 
 The sequences correlate the last processed sensor records with the raw IMU
-CSV. Baseline and residual vectors are in X,Y,Z order and use the same
-accelerometer values after the firmware's existing bias subtraction.
+CSV. The adaptive detector now uses Android TYPE_LINEAR_ACCELERATION
+(sensor ID 0x000A) as its primary X,Y,Z motion signal. Android has already
+removed the gravity component from this virtual sensor. BASELINE_XYZ is the
+idle bias estimate for that stream; RESIDUAL_XYZ is the baseline-corrected
+linear-acceleration vector.
+
+For compatibility, raw accelerometer records (IDs 0x0001 and 0x0004) remain
+accepted when TYPE_LINEAR_ACCELERATION has not been seen in the session. If a
+recent TYPE_GRAVITY record (ID 0x0009) is available, the detector subtracts
+that gravity vector from raw acceleration. Without either virtual sensor, it
+falls back to the idle baseline; that legacy path is not equivalent to full
+gravity compensation. Once the direct linear-acceleration stream is seen,
+raw accelerometer records no longer drive event classification.
 
 STATE_FLAGS: bit 0 LATCHED, bit 1 TILT_ACTIVE, bit 2 REFERENCE_VALID,
 bit 3 BASELINE_READY, bit 4 LAST_ROTATION_VALID, bit 5 COOLDOWN_ACTIVE,
@@ -127,6 +138,39 @@ reference quaternion captured by the current detector session. Android can
 convert it to an approximate angular separation using
 `angle = 2 * acos(clamp(dot, 0, 1))`. The reference-valid flag determines
 whether that value is meaningful.
+
+### Adaptive event-window behavior
+
+The detector maintains a five-sample rolling XYZ linear-acceleration window
+and a timestamped five-sample Rotation Vector window. A configured threshold
+crossing starts a pending event; it does not immediately set the global
+latch. With the default trigger count of two, the first two consecutive
+threshold samples seed the window, and subsequent samples complete the
+five-sample window. If Rotation Vector has established a reference, the
+classifier also collects five Rotation Vector samples. A 200 ms timeout
+prevents an unavailable or stalled stream from blocking classification
+indefinitely; after timeout the available samples are used.
+
+At classification, per-axis linear-acceleration energy is normalized by the
+configured threshold squared. The strongest triggered lateral axis wins.
+A triggered Z axis has priority over X/Y so that the robot-side Z STOP policy
+is not hidden by a larger lateral score. IMPACT retains priority over an axis
+event when the impact-magnitude trigger is present. If there is no linear
+acceleration candidate, a Rotation Vector candidate produces TILT, with its
+dominant quaternion-delta axis.
+
+The global latch is set only after classification. Rearm requires every
+linear-acceleration axis to return below its configured rearm threshold, the
+vector magnitude to return below the impact rearm threshold, the orientation
+to clear the TILT hysteresis edge, the rearm sample count to be satisfied,
+and cooldown to expire. Baseline learning is suspended while a candidate or
+latched event is active, so movement cannot be absorbed into the idle baseline.
+
+The current implementation uses independently counted, timestamped sensor
+windows; it does not yet interpolate Rotation Vector samples onto each
+linear-acceleration timestamp. The 200 ms timeout and five-sample policy are
+initial engineering values and require validation against the target handset's
+actual event rates and jitter.
 
 The diagnostic snapshot is observational only: it does not change detector
 thresholds, baseline updates, latching, rearm rules or event decisions.
