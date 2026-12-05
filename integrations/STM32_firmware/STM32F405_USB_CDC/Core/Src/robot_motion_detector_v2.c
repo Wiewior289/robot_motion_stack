@@ -407,6 +407,66 @@ static void process_linear_vector(RobotMotionDetectorV2 *d,
     d->diagnostic.last_accel_sample_sequence = r->sample_sequence;
     d->last_accel_valid = 1U;
 
+    if ((d->history_count < config->baseline_window_samples) &&
+        (d->detector_latched != 0U))
+    {
+        uint8_t block_mask = 0U;
+        float impact_rearm_squared =
+            config->impact_rearm_mps2 * config->impact_rearm_mps2;
+        uint8_t all_rearmed = 1U;
+
+        /*
+         * A TILT event can latch before the first linear-acceleration sample.
+         * Do not learn a new baseline while latched: that could absorb the
+         * remaining lift/lower motion and falsely satisfy rearm.
+         */
+        for (i = 0U; i < 3U; i++)
+        {
+            residual[i] = sample[i];
+            d->diagnostic.baseline[i] = 0.0f;
+            d->diagnostic.residual[i] = residual[i];
+            d->latest_linear_residual[i] = residual[i];
+            d->diagnostic.axis_trigger_count[i] = d->axis_trigger_count[i];
+            magnitude_squared += residual[i] * residual[i];
+            if (abs_f(residual[i]) > config->axis_rearm_mps2[i])
+            {
+                all_rearmed = 0U;
+                block_mask |= (uint8_t)(1U << i);
+            }
+        }
+        push_linear_window(d, residual, r->sample_sequence, r->event_timestamp_ns);
+        if ((pending_before != 0U) &&
+            (d->pending_linear_samples < ROBOT_MOTION_DETECTOR_EVENT_WINDOW))
+            d->pending_linear_samples++;
+        d->latest_linear_valid = 1U;
+        if (magnitude_squared > impact_rearm_squared)
+        {
+            all_rearmed = 0U;
+            block_mask |= ROBOT_MOTION_DIAG_BLOCK_IMPACT;
+        }
+        if (d->tilt_active != 0U)
+        {
+            all_rearmed = 0U;
+            block_mask |= ROBOT_MOTION_DIAG_BLOCK_TILT;
+        }
+        if (r->event_timestamp_ns < d->cooldown_until_ns)
+            block_mask |= ROBOT_MOTION_DIAG_BLOCK_COOLDOWN;
+        d->diagnostic.rearm_block_mask = block_mask;
+        d->diagnostic.candidate_mask = 0U;
+        if (all_rearmed != 0U)
+        {
+            if (d->rearm_count < 65535U) d->rearm_count++;
+        }
+        else
+        {
+            d->rearm_count = 0U;
+        }
+        if ((d->rearm_count >= config->rearm_samples) &&
+            (r->event_timestamp_ns >= d->cooldown_until_ns))
+            reset_after_rearm(d, sample, config);
+        return;
+    }
+
     if (d->history_count < config->baseline_window_samples)
     {
         push_history(d, sample, config->baseline_window_samples);
