@@ -622,14 +622,21 @@ static void classify_pending_event(RobotMotionDetectorV2 *d,
     uint8_t impact_triggered =
         (uint8_t)((d->pending_candidate_mask &
                    ROBOT_MOTION_DIAG_CANDIDATE_IMPACT) != 0U);
+    uint8_t window_expired = 0U;
 
     if (d->event_pending == 0U)
         return;
-    if (((d->latest_linear_valid != 0U) ||
+    if ((now_timestamp_ns >= d->pending_trigger_timestamp_ns) &&
+        ((now_timestamp_ns - d->pending_trigger_timestamp_ns) >=
+         ROBOT_MOTION_DETECTOR_WINDOW_TIMEOUT_NS))
+        window_expired = 1U;
+    if ((window_expired == 0U) &&
+        ((d->latest_linear_valid != 0U) ||
          (d->direct_linear_acceleration_seen != 0U)) &&
         (d->pending_linear_samples < ROBOT_MOTION_DETECTOR_EVENT_WINDOW))
         return;
-    if ((d->reference_quaternion_valid != 0U) &&
+    if ((window_expired == 0U) &&
+        (d->reference_quaternion_valid != 0U) &&
         (d->pending_rotation_samples < ROBOT_MOTION_DETECTOR_EVENT_WINDOW))
         return;
     if ((d->latest_linear_valid == 0U) && (d->pending_tilt == 0U))
