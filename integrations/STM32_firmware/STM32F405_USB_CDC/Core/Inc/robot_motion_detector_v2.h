@@ -10,12 +10,43 @@ extern "C" {
 #endif
 
 #define ROBOT_MOTION_DETECTOR_HISTORY_MAX 64U
+#define ROBOT_MOTION_DETECTOR_EVENT_WINDOW 5U
+#define ROBOT_MOTION_DETECTOR_GRAVITY_MAX_AGE_NS 50000000ULL
 
 typedef struct
 {
+    float values[3];
+    uint32_t sample_sequence;
+    uint64_t timestamp_ns;
+} RobotMotionDetectorV2VectorSample;
+
+typedef struct
+{
+    float quaternion[4];
+    uint32_t sample_sequence;
+    uint64_t timestamp_ns;
+} RobotMotionDetectorV2RotationSample;
+
+typedef struct
+{
+    /* Idle-only bias baseline for linear acceleration (or legacy fallback). */
     float accel_history[ROBOT_MOTION_DETECTOR_HISTORY_MAX][3];
     uint8_t history_count;
     uint8_t history_next;
+
+    /* Rolling pre-trigger windows. All XYZ components share one timestamp. */
+    RobotMotionDetectorV2VectorSample linear_window[ROBOT_MOTION_DETECTOR_EVENT_WINDOW];
+    uint8_t linear_window_count;
+    uint8_t linear_window_next;
+    RobotMotionDetectorV2RotationSample rotation_window[ROBOT_MOTION_DETECTOR_EVENT_WINDOW];
+    uint8_t rotation_window_count;
+    uint8_t rotation_window_next;
+
+    /* Latest TYPE_GRAVITY value supports raw-accelerometer fallback. */
+    float gravity[3];
+    uint64_t gravity_timestamp_ns;
+    uint8_t gravity_valid;
+    uint8_t direct_linear_acceleration_seen;
 
     uint8_t detector_latched;
     uint16_t rearm_count;
@@ -28,6 +59,18 @@ typedef struct
     float reference_quaternion[4];
     uint8_t reference_quaternion_valid;
     uint8_t tilt_active;
+    float tilt_axis_metric[3];
+
+    /* A threshold crossing starts classification; it does not latch the event. */
+    uint8_t event_pending;
+    uint8_t pending_candidate_mask;
+    uint8_t pending_tilt;
+    uint16_t pending_trigger_sensor_id;
+    uint32_t pending_trigger_sample_sequence;
+    uint64_t pending_trigger_timestamp_ns;
+
+    float latest_linear_residual[3];
+    uint8_t latest_linear_valid;
 
     /* Read-only instrumentation; these fields never drive detector decisions. */
     RobotMotionDetectorV2Diagnostic diagnostic;
