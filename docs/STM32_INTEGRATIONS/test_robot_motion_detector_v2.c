@@ -75,6 +75,20 @@ static void process_one(RobotMotionDetectorV2 *d,
     RobotMotionDetectorV2_ProcessBatch(d, c, &batch, out);
 }
 
+static void process_pair(RobotMotionDetectorV2 *d,
+                          const RobotMotionConfig *c,
+                          const RobotMotionImuRecord *first,
+                          const RobotMotionImuRecord *second,
+                          RobotMotionDetectorV2Result *out)
+{
+    RobotMotionImuBatch batch;
+    (void)memset(&batch, 0, sizeof(batch));
+    batch.record_count = 2U;
+    batch.records[0] = *first;
+    batch.records[1] = *second;
+    RobotMotionDetectorV2_ProcessBatch(d, c, &batch, out);
+}
+
 static void test_axis_detection_and_rearm_on_linear_acceleration(void)
 {
     RobotMotionDetectorV2 detector;
@@ -299,6 +313,56 @@ static void test_raw_acceleration_gravity_compensation_fallback(void)
     assert(result.axis_id == ROBOT_MOTION_V2_AXIS_Z);
 }
 
+static void test_direct_linear_acceleration_has_priority_over_raw_accel(void)
+{
+    RobotMotionDetectorV2 detector;
+    RobotMotionConfig config;
+    RobotMotionDetectorV2Result result;
+    RobotMotionImuRecord raw;
+    RobotMotionImuRecord linear;
+    uint32_t i;
+
+    RobotMotionDetectorV2_Init(&detector);
+    RobotMotionConfig_Defaults(&config);
+    config.baseline_window_samples = 5U;
+    config.trigger_samples = 2U;
+    config.cooldown_ms = 0U;
+    config.impact_threshold_mps2 = 20.0f;
+
+    /* Prime the baseline using the direct linear channel; raw data is diagnostic. */
+    for (i = 0U; i < 5U; i++)
+    {
+        uint64_t timestamp = 7000000000ULL + ((uint64_t)i * 10000000ULL);
+        make_accel(&raw, i, timestamp, 0.0f, 0.0f, 9.8f);
+        make_linear(&linear, i, timestamp, 0.0f, 0.0f, 0.0f);
+        process_pair(&detector, &config, &raw, &linear, &result);
+        assert(result.event_type == ROBOT_MOTION_V2_EVENT_NONE);
+    }
+
+    /* A raw acceleration spike must not override a zero gravity-compensated vector. */
+    for (i = 0U; i < 5U; i++)
+    {
+        uint64_t timestamp = 7100000000ULL + ((uint64_t)i * 10000000ULL);
+        make_accel(&raw, 10U + i, timestamp, 40.0f, 0.0f, 9.8f);
+        make_linear(&linear, 10U + i, timestamp, 0.0f, 0.0f, 0.0f);
+        process_pair(&detector, &config, &raw, &linear, &result);
+        assert(result.event_type == ROBOT_MOTION_V2_EVENT_NONE);
+    }
+
+    /* When the direct linear channel crosses X, it becomes the event source. */
+    for (i = 0U; i < 5U; i++)
+    {
+        uint64_t timestamp = 7200000000ULL + ((uint64_t)i * 10000000ULL);
+        make_accel(&raw, 20U + i, timestamp, 40.0f, 0.0f, 9.8f);
+        make_linear(&linear, 20U + i, timestamp, 4.0f, 0.0f, 0.0f);
+        process_pair(&detector, &config, &raw, &linear, &result);
+        if (i < 4U) assert(result.event_type == ROBOT_MOTION_V2_EVENT_NONE);
+    }
+    assert(result.event_type == ROBOT_MOTION_V2_EVENT_AXIS_DEVIATION);
+    assert(result.axis_id == ROBOT_MOTION_V2_AXIS_X);
+    assert(result.trigger_sensor_id == ROBOT_MOTION_SENSOR_LINEAR_ACCELERATION);
+}
+
 static void test_tilt_rearm_block_is_visible(void)
 {
     RobotMotionDetectorV2 detector;
@@ -365,6 +429,7 @@ int main(void)
     test_multiaxis_window_selects_normalized_dominant_axis();
     test_z_safety_axis_is_not_overridden_by_lateral_peak();
     test_raw_acceleration_gravity_compensation_fallback();
+    test_direct_linear_acceleration_has_priority_over_raw_accel();
     test_tilt_rearm_block_is_visible();
     puts("ROBOT MOTION DETECTOR V2 tests: PASS");
     return 0;
