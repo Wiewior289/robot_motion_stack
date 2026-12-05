@@ -283,7 +283,7 @@ static void test_config_set_v2_axis_detection_and_session_reset(void)
     }
 
     /* Two consecutive X residuals over the configured 2.0 m/s^2 threshold. */
-    for (i = 0U; i < 2U; i++)
+    for (i = 0U; i < ROBOT_MOTION_DETECTOR_EVENT_WINDOW; i++)
     {
         timestamp_ns = 1100000000ULL + ((uint64_t)i * 10000000ULL);
         make_single_accel_batch(imu_payload, 100U + i, 10U + i,
@@ -296,7 +296,7 @@ static void test_config_set_v2_axis_detection_and_session_reset(void)
         assert(RobotMotionBench_Process(&bench, test_clock, test_led, &context) == 1U);
         assert(RobotMotionBench_GetResponse(&bench, &response_request,
                                             &response_payload, &response_len) == 1U);
-        if (i == 1U)
+        if (i == (ROBOT_MOTION_DETECTOR_EVENT_WINDOW - 1U))
         {
             assert(response_len == ROBOT_MOTION_V2_DIAGNOSTIC_WIRE_SIZE);
             assert(response_payload[1U] == ROBOT_MOTION_TYPE_MOTION_RESULT_V2_DIAGNOSTIC);
@@ -306,7 +306,7 @@ static void test_config_set_v2_axis_detection_and_session_reset(void)
             assert(response_len == ROBOT_MOTION_RESULT_V2_WIRE_SIZE);
             assert(response_payload[1U] == ROBOT_MOTION_TYPE_MOTION_RESULT_V2);
         }
-        if (i == 0U)
+        if (i < (ROBOT_MOTION_DETECTOR_EVENT_WINDOW - 1U))
         {
             assert(response_payload[22U] == ROBOT_MOTION_V2_EVENT_NONE);
         }
