@@ -34,6 +34,8 @@ static void clear_candidates(RobotMotionDetectorV2 *d)
     d->impact_trigger_count = 0U;
     d->pending_candidate_mask = 0U;
     d->pending_tilt = 0U;
+    d->pending_linear_samples = 0U;
+    d->pending_rotation_samples = 0U;
     d->event_pending = 0U;
     d->pending_trigger_sensor_id = 0U;
     d->pending_trigger_sample_sequence = 0U;
@@ -185,6 +187,8 @@ static void push_rotation_window(RobotMotionDetectorV2 *d,
 static void mark_pending(RobotMotionDetectorV2 *d,
                          uint8_t candidate_mask,
                          uint8_t tilt,
+                         uint8_t initial_linear_samples,
+                         uint8_t initial_rotation_samples,
                          uint16_t sensor_id,
                          uint32_t sequence,
                          uint64_t timestamp_ns)
@@ -196,6 +200,8 @@ static void mark_pending(RobotMotionDetectorV2 *d,
         d->pending_trigger_sensor_id = sensor_id;
         d->pending_trigger_sample_sequence = sequence;
         d->pending_trigger_timestamp_ns = timestamp_ns;
+        d->pending_linear_samples = initial_linear_samples;
+        d->pending_rotation_samples = initial_rotation_samples;
     }
 
     d->event_pending = 1U;
@@ -270,6 +276,7 @@ static void process_rotation_vector(RobotMotionDetectorV2 *d,
     float clear_dot;
     uint8_t i;
     uint8_t dominant = 0U;
+    uint8_t pending_before = d->event_pending;
 
     d->diagnostic.last_rotation_sample_sequence = r->sample_sequence;
     d->last_rotation_valid = 0U;
@@ -290,6 +297,9 @@ static void process_rotation_vector(RobotMotionDetectorV2 *d,
         d->diagnostic.tilt_reference_dot_abs = 1.0f;
         d->tilt_active = 0U;
         push_rotation_window(d, q, r->sample_sequence, r->event_timestamp_ns);
+        if ((pending_before != 0U) &&
+            (d->pending_rotation_samples < ROBOT_MOTION_DETECTOR_EVENT_WINDOW))
+            d->pending_rotation_samples++;
         return;
     }
 
@@ -324,6 +334,9 @@ static void process_rotation_vector(RobotMotionDetectorV2 *d,
     }
 
     push_rotation_window(d, q, r->sample_sequence, r->event_timestamp_ns);
+    if ((pending_before != 0U) &&
+        (d->pending_rotation_samples < ROBOT_MOTION_DETECTOR_EVENT_WINDOW))
+        d->pending_rotation_samples++;
 
     if (d->detector_latched != 0U)
         return;
@@ -341,7 +354,8 @@ static void process_rotation_vector(RobotMotionDetectorV2 *d,
         d->tilt_trigger_count[dominant]++;
 
     if (d->tilt_trigger_count[dominant] >= config->trigger_samples)
-        mark_pending(d, 0U, 1U,
+        mark_pending(d, 0U, 1U, 0U,
+                     d->tilt_trigger_count[dominant],
                      ROBOT_MOTION_SENSOR_GAME_ROTATION_VECTOR,
                      r->sample_sequence, r->event_timestamp_ns);
 }
@@ -388,6 +402,7 @@ static void process_linear_vector(RobotMotionDetectorV2 *d,
     uint8_t candidate_mask = 0U;
     uint8_t all_rearmed = 1U;
     uint8_t triggered_mask = 0U;
+    uint8_t pending_before = d->event_pending;
 
     d->diagnostic.last_accel_sample_sequence = r->sample_sequence;
     d->last_accel_valid = 1U;
@@ -407,6 +422,9 @@ static void process_linear_vector(RobotMotionDetectorV2 *d,
         d->baseline_ready =
             (d->history_count >= config->baseline_window_samples) ? 1U : 0U;
         push_linear_window(d, residual, r->sample_sequence, r->event_timestamp_ns);
+        if ((pending_before != 0U) &&
+            (d->pending_linear_samples < ROBOT_MOTION_DETECTOR_EVENT_WINDOW))
+            d->pending_linear_samples++;
         d->latest_linear_valid = 1U;
         d->diagnostic.candidate_mask = 0U;
         d->diagnostic.impact_trigger_count = d->impact_trigger_count;
@@ -425,6 +443,9 @@ static void process_linear_vector(RobotMotionDetectorV2 *d,
     d->baseline_ready = 1U;
     d->latest_linear_valid = 1U;
     push_linear_window(d, residual, r->sample_sequence, r->event_timestamp_ns);
+    if ((pending_before != 0U) &&
+        (d->pending_linear_samples < ROBOT_MOTION_DETECTOR_EVENT_WINDOW))
+        d->pending_linear_samples++;
 
     impact_threshold_squared = config->impact_threshold_mps2 *
                                config->impact_threshold_mps2;
@@ -520,8 +541,17 @@ static void process_linear_vector(RobotMotionDetectorV2 *d,
     d->diagnostic.rearm_block_mask = 0U;
 
     if (triggered_mask != 0U)
-        mark_pending(d, triggered_mask, 0U, trigger_sensor_id,
-                     r->sample_sequence, r->event_timestamp_ns);
+    {
+        uint8_t seed_samples = d->impact_trigger_count;
+        for (i = 0U; i < 3U; i++)
+            if (d->axis_trigger_count[i] > seed_samples)
+                seed_samples = d->axis_trigger_count[i];
+        if (seed_samples > ROBOT_MOTION_DETECTOR_EVENT_WINDOW)
+            seed_samples = ROBOT_MOTION_DETECTOR_EVENT_WINDOW;
+        mark_pending(d, triggered_mask, 0U, seed_samples, 0U,
+                     trigger_sensor_id, r->sample_sequence,
+                     r->event_timestamp_ns);
+    }
 
     /*
      * Do not absorb a movement into the idle baseline. The baseline tracks
@@ -595,11 +625,12 @@ static void classify_pending_event(RobotMotionDetectorV2 *d,
 
     if (d->event_pending == 0U)
         return;
-    if ((d->linear_window_count < ROBOT_MOTION_DETECTOR_EVENT_WINDOW) &&
-        (d->latest_linear_valid != 0U))
+    if (((d->latest_linear_valid != 0U) ||
+         (d->direct_linear_acceleration_seen != 0U)) &&
+        (d->pending_linear_samples < ROBOT_MOTION_DETECTOR_EVENT_WINDOW))
         return;
     if ((d->reference_quaternion_valid != 0U) &&
-        (d->rotation_window_count < ROBOT_MOTION_DETECTOR_EVENT_WINDOW))
+        (d->pending_rotation_samples < ROBOT_MOTION_DETECTOR_EVENT_WINDOW))
         return;
     if ((d->latest_linear_valid == 0U) && (d->pending_tilt == 0U))
         return;
