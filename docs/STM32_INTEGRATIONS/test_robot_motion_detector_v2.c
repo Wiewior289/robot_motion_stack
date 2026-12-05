@@ -105,17 +105,26 @@ static void test_axis_detection_and_rearm_on_linear_acceleration(void)
 
     make_linear(&sample, 11U, 1110000000ULL, 4.0f, 0.0f, 0.0f);
     process_one(&detector, &config, &sample, &result);
+    assert(result.event_type == ROBOT_MOTION_V2_EVENT_NONE);
+
+    for (i = 0U; i < 3U; i++)
+    {
+        make_linear(&sample, 12U + i, 1120000000ULL + ((uint64_t)i * 10000000ULL),
+                    4.0f, 0.0f, 0.0f);
+        process_one(&detector, &config, &sample, &result);
+        if (i < 2U) assert(result.event_type == ROBOT_MOTION_V2_EVENT_NONE);
+    }
     assert(result.event_type == ROBOT_MOTION_V2_EVENT_AXIS_DEVIATION);
     assert(result.axis_id == ROBOT_MOTION_V2_AXIS_X);
     assert(result.trigger_sensor_id == ROBOT_MOTION_SENSOR_LINEAR_ACCELERATION);
     assert(result.trigger_sample_sequence == 11U);
     assert(detector.detector_latched == 1U);
 
-    make_linear(&sample, 12U, 1120000000ULL, 0.0f, 0.0f, 0.0f);
+    make_linear(&sample, 20U, 1200000000ULL, 0.0f, 0.0f, 0.0f);
     process_one(&detector, &config, &sample, &result);
     assert(detector.detector_latched == 1U);
 
-    make_linear(&sample, 13U, 1130000000ULL, 0.0f, 0.0f, 0.0f);
+    make_linear(&sample, 21U, 1210000000ULL, 0.0f, 0.0f, 0.0f);
     process_one(&detector, &config, &sample, &result);
     assert(detector.detector_latched == 0U);
 }
@@ -200,13 +209,13 @@ static void test_multiaxis_window_selects_normalized_dominant_axis(void)
     }
 
     /* Both X and Y cross threshold, but normalized X energy is larger. */
-    for (i = 0U; i < 2U; i++)
+    for (i = 0U; i < 5U; i++)
     {
         make_linear(&sample, 10U + i, 3100000000ULL + ((uint64_t)i * 10000000ULL),
                     6.0f, 4.0f, 0.0f);
         process_one(&detector, &config, &sample, &result);
+        if (i < 4U) assert(result.event_type == ROBOT_MOTION_V2_EVENT_NONE);
     }
-    assert(result.event_type == ROBOT_MOTION_V2_EVENT_NONE);
 
     /* Five new orientation records complete the synchronized event window. */
     for (i = 0U; i < 5U; i++)
@@ -241,11 +250,12 @@ static void test_z_safety_axis_is_not_overridden_by_lateral_peak(void)
                     0.0f, 0.0f, 0.0f);
         process_one(&detector, &config, &sample, &result);
     }
-    for (i = 0U; i < 2U; i++)
+    for (i = 0U; i < 5U; i++)
     {
         make_linear(&sample, 10U + i, 4100000000ULL + ((uint64_t)i * 10000000ULL),
                     8.0f, 0.0f, 5.0f);
         process_one(&detector, &config, &sample, &result);
+        if (i < 4U) assert(result.event_type == ROBOT_MOTION_V2_EVENT_NONE);
     }
     assert(result.event_type == ROBOT_MOTION_V2_EVENT_AXIS_DEVIATION);
     assert(result.axis_id == ROBOT_MOTION_V2_AXIS_Z);
@@ -276,13 +286,14 @@ static void test_raw_acceleration_gravity_compensation_fallback(void)
         process_one(&detector, &config, &sample, &result);
     }
 
-    for (i = 0U; i < 2U; i++)
+    for (i = 0U; i < 5U; i++)
     {
         timestamp = 5100000000ULL + ((uint64_t)i * 10000000ULL);
         make_gravity(&sample, 10U + i, timestamp, 0.0f, 0.0f, 9.8f);
         process_one(&detector, &config, &sample, &result);
         make_accel(&sample, 10U + i, timestamp, 0.0f, 0.0f, 14.0f);
         process_one(&detector, &config, &sample, &result);
+        if (i < 4U) assert(result.event_type == ROBOT_MOTION_V2_EVENT_NONE);
     }
     assert(result.event_type == ROBOT_MOTION_V2_EVENT_AXIS_DEVIATION);
     assert(result.axis_id == ROBOT_MOTION_V2_AXIS_Z);
