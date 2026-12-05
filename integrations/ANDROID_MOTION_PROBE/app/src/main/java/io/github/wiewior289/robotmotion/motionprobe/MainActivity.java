@@ -130,9 +130,12 @@ public final class MainActivity extends Activity implements AndroidImuReader.Lis
         lastUiUpdateNs = 0L;
 
         List<SensorRequest> requests = new ArrayList<>();
-        // Control capture profile: preserve raw measurements and reported bias,
-        // plus the handset's game rotation vector. Avoid duplicate/derived channels.
+        // Capture raw measurements for diagnostics and the Android gravity-compensated
+        // linear-acceleration stream used by the event classifier. GAME_ROTATION_VECTOR
+        // remains an independent orientation channel.
         requests.add(new SensorRequest(Sensor.TYPE_ACCELEROMETER_UNCALIBRATED, 10_000, 0));
+        requests.add(new SensorRequest(Sensor.TYPE_LINEAR_ACCELERATION, 10_000, 0));
+        requests.add(new SensorRequest(Sensor.TYPE_GRAVITY, 10_000, 0));
         requests.add(new SensorRequest(Sensor.TYPE_GYROSCOPE_UNCALIBRATED, 10_000, 0));
         requests.add(new SensorRequest(Sensor.TYPE_GAME_ROTATION_VECTOR, 20_000, 0));
 
