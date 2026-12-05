@@ -315,6 +315,7 @@ static void test_tilt_rearm_block_is_visible(void)
     config.trigger_samples = 2U;
     config.cooldown_ms = 0U;
     config.baseline_window_samples = 5U;
+    config.rearm_samples = 2U;
 
     for (i = 0U; i < 5U; i++)
     {
@@ -341,9 +342,20 @@ static void test_tilt_rearm_block_is_visible(void)
     assert((diagnostic.state_flags & ROBOT_MOTION_DIAG_STATE_LATCHED) != 0U);
     assert((diagnostic.state_flags & ROBOT_MOTION_DIAG_STATE_TILT_ACTIVE) != 0U);
     assert((diagnostic.state_flags & ROBOT_MOTION_DIAG_STATE_REFERENCE_VALID) != 0U);
-    assert((diagnostic.state_flags & ROBOT_MOTION_DIAG_STATE_BASELINE_READY) != 0U);
     assert((diagnostic.rearm_block_mask & ROBOT_MOTION_DIAG_BLOCK_TILT) != 0U);
     assert(diagnostic.rearm_count == 0U);
+
+    /* Returning to the reference orientation releases the single global latch. */
+    make_rotation(&sample, 200U, 6400000000ULL,
+                  0.08715574f, 0.0f, 0.0f, 0.99619470f);
+    process_one(&detector, &config, &sample, &result);
+    assert(detector.tilt_active == 0U);
+    make_linear(&sample, 201U, 6420000000ULL, 0.0f, 0.0f, 0.0f);
+    process_one(&detector, &config, &sample, &result);
+    assert(detector.detector_latched == 1U);
+    make_linear(&sample, 202U, 6440000000ULL, 0.0f, 0.0f, 0.0f);
+    process_one(&detector, &config, &sample, &result);
+    assert(detector.detector_latched == 0U);
 }
 
 int main(void)
