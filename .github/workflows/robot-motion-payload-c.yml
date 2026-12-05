@@ -5,6 +5,7 @@ on:
     branches:
       - feature/robot-control-link-contract
       - feature/imu-usb-motion-diagnostics
+      - feature/imu-event-window-classifier
     paths:
       - 'integrations/STM32_firmware/STM32F405_USB_CDC/Core/Inc/robot_motion_payload_v1.h'
       - 'integrations/STM32_firmware/STM32F405_USB_CDC/Core/Src/robot_motion_payload_v1.c'
