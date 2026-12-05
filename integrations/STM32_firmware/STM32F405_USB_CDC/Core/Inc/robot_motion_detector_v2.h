@@ -65,6 +65,8 @@ typedef struct
     uint8_t event_pending;
     uint8_t pending_candidate_mask;
     uint8_t pending_tilt;
+    uint8_t pending_linear_samples;
+    uint8_t pending_rotation_samples;
     uint16_t pending_trigger_sensor_id;
     uint32_t pending_trigger_sample_sequence;
     uint64_t pending_trigger_timestamp_ns;
